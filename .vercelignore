@@ -1,0 +1,13 @@
+backend/
+tests/
+scratch/
+storage/
+generated/
+*.bat
+*.log
+docker-compose.yml
+render.yaml
+Procfile
+README.md
+.git/
+.pytest_cache/

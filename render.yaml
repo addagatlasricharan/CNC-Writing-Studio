@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: cnc-handwriting-studio-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: PORT
+        value: "8000"
+      - key: CORS_ORIGINS
+        value: "*"

@@ -1,0 +1,23 @@
+CNC Handwriting Studio Specification
+
+1. PROJECT OVERVIEW
+This is the core specification for the high-precision CNC handwriting engine.
+Physical paper dimensions, margins, and toolpath limits are strictly enforced.
+
+1.1 Supported Inputs
+The document engine accepts multiple digital source formats.
+Each format is parsed into the Intermediate Document Representation.
+
+1.1.1 Format Details
+* Multi-page PDF extraction with PyMuPDF
+- Microsoft Word DOCX run-level formatting
+• Plain text and pasted note processing
+* High-resolution PNG and JPG image OCR
+
+2. EXECUTION WORKFLOW
+Following ingestion, the system executes three sequential steps:
+1. Parse raw structure and extract bounding boxes.
+2. Review and correct text regions via the OCR interface.
+3. Generate smooth single-stroke vector paths.
+
+Supported currency and symbols: ₹ 500, € 100, £ 50, © 2026, Studio™, ® Registered, ±0.05mm, ≤ 10ms, ≥ 95%, A → B, ✓ Verified.

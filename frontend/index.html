@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CNC Handwriting Studio — Document Processing Engine & G-Code Studio</title>
+  <meta name="description" content="Commercial-grade CNC handwriting and plotting platform. Ingests PDF, DOCX, TXT, and Images into standardized intermediate representations with OCR and structure extraction.">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+
+  <!-- Top App Header -->
+  <header class="app-header">
+    <div class="brand-container">
+      <div class="brand-logo-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
+          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
+          <path d="M2 2l7.586 7.586"></path>
+          <circle cx="11" cy="11" r="2"></circle>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">CNC Handwriting Studio</h1>
+      </div>
+      <span class="brand-tag">v1.1 DocEngine</span>
+    </div>
+
+    <!-- Mode Switcher Tabs -->
+    <div class="mode-nav-tabs">
+      <button class="mode-tab-btn active" id="modeDocEngineBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+          <polyline points="14 2 14 8 20 8"></polyline>
+          <line x1="16" y1="13" x2="8" y2="13"></line>
+          <line x1="16" y1="17" x2="8" y2="17"></line>
+        </svg>
+        Document Engine
+      </button>
+      <button class="mode-tab-btn" id="modePlotterStudioBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+        </svg>
+        Plotter Studio
+      </button>
+    </div>
+
+    <div class="header-status-group">
+      <div class="status-pill" id="fluidncStatusBadge">
+        <div class="status-dot mock" id="statusDot"></div>
+        <span id="statusText">FluidNC: Mock Offline</span>
+      </div>
+      <button class="btn btn-secondary btn-sm" id="openSettingsBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        CNC Settings
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================
+       VIEW 1: DOCUMENT PROCESSING ENGINE
+       ======================================================== -->
+  <div id="docEngineView">
+    <div class="doc-engine-layout">
+
+      <!-- Left Column: Upload & Ingestion Controls -->
+      <div class="panel-container">
+        
+        <!-- Upload Card -->
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              Document Ingestion
+            </h2>
+          </div>
+
+          <!-- Drag and Drop Dropzone -->
+          <div class="dropzone-container" id="fileDropzone">
+            <div class="dropzone-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="12" y1="18" x2="12" y2="12"></line>
+                <line x1="9" y1="15" x2="15" y2="15"></line>
+              </svg>
+            </div>
+            <div>
+              <div style="font-weight: 700; font-size: 0.92rem;">Drag & drop your document here</div>
+              <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 3px;">or click to browse from disk</div>
+            </div>
+            <div class="file-type-chips">
+              <span class="type-chip">PDF</span>
+              <span class="type-chip">DOCX</span>
+              <span class="type-chip">TXT</span>
+              <span class="type-chip">PNG / JPG</span>
+            </div>
+            <input type="file" id="fileUploadInput" accept=".pdf,.docx,.doc,.txt,.md,.png,.jpg,.jpeg" style="display: none;">
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="progress-container" id="uploadProgressBarContainer">
+            <div class="progress-bar" id="uploadProgressBar"></div>
+          </div>
+
+          <!-- Quick Test Sample Fixtures -->
+          <div style="margin-top: 6px;">
+            <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; font-weight: 600;">
+              Load Sample Fixture:
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+              <button class="btn btn-secondary btn-sm" id="loadSamplePdfBtn">📄 Sample PDF</button>
+              <button class="btn btn-secondary btn-sm" id="loadSampleDocxBtn">📝 Word DOCX</button>
+              <button class="btn btn-secondary btn-sm" id="loadSampleTxtBtn">📋 Plain TXT</button>
+              <button class="btn btn-secondary btn-sm" id="loadSampleImgBtn">🖼️ Scanned Image</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Extraction Configuration Card -->
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              Extraction Options
+            </h2>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="ocrModeSelect">OCR Processing Mode</label>
+            <select id="ocrModeSelect">
+              <option value="auto" selected>Auto-Detect (OCR if scanned)</option>
+              <option value="force">Force OCR on all pages</option>
+              <option value="skip">Skip OCR (Extract native text only)</option>
+            </select>
+          </div>
+
+          <div class="toggle-switch-row">
+            <span style="font-size: 0.85rem; font-weight: 500;">Preserve Graphics / Diagrams</span>
+            <input type="checkbox" id="preserveImagesCheck" checked>
+          </div>
+
+          <button class="btn btn-primary" id="reExtractBtn" style="width: 100%; margin-top: 6px;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            Re-Extract Document
+          </button>
+
+          <button class="btn btn-primary" id="sendCurrentDocToPlotterBtn" style="width: 100%; margin-top: 8px; background: linear-gradient(135deg, #0284c7, #2563eb); font-weight: 700; display: none;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="22" y1="2" x2="11" y2="13"></line>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+            Send to Plotter
+          </button>
+        </div>
+
+        <!-- Pasted Text Modal / Tab -->
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              Paste Raw Text
+            </h2>
+          </div>
+          <div class="form-group">
+            <textarea id="directPasteInput" placeholder="Paste raw notes or text here to ingest directly..." style="min-height: 80px;"></textarea>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="submitPasteBtn">Ingest Pasted Text</button>
+        </div>
+
+      </div>
+
+      <!-- Right Column: Extracted Content Viewer & OCR Correction Interface -->
+      <div class="panel-container">
+        
+        <!-- Document Meta Summary Bar -->
+        <div class="doc-summary-banner glass-panel" id="docSummaryBanner" style="display: none;">
+          <div class="doc-info-group">
+            <span class="source-badge pdf" id="docSourceBadge">PDF</span>
+            <div>
+              <div class="doc-title-text" id="docTitleText">sample.pdf</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted); font-family: var(--font-mono);" id="docIdBadge">DOC_XXXXX</div>
+            </div>
+          </div>
+
+          <div class="stats-counter-strip">
+            <div class="stat-item">
+              <span>Pages:</span>
+              <span class="stat-val" id="statPageCount">1</span>
+            </div>
+            <div class="stat-item">
+              <span>Words:</span>
+              <span class="stat-val" id="statWordCount">0</span>
+            </div>
+            <div class="stat-item">
+              <span>Characters:</span>
+              <span class="stat-val" id="statCharCount">0</span>
+            </div>
+            <div class="stat-item" id="statOcrStatusBadge">
+              <span class="type-chip" style="background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan);">Native Vector</span>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-primary btn-sm" id="sendToPlotterBtn" style="background: linear-gradient(135deg, #0284c7, #2563eb); font-weight: 700; box-shadow: 0 0 12px rgba(2, 132, 199, 0.4); display: flex; align-items: center; gap: 6px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+              Send to Plotter
+            </button>
+            <button class="btn btn-success btn-sm" id="saveCorrectionsBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                <polyline points="7 3 7 8 15 8"></polyline>
+              </svg>
+              Save Corrections
+            </button>
+            <button class="btn btn-secondary btn-sm" id="downloadJsonBtn">Export JSON</button>
+          </div>
+        </div>
+
+        <!-- Extraction Error Alert (Hidden by default) -->
+        <div class="section-card glass-panel" id="extractionErrorCard" style="display: none; border-color: var(--accent-rose); background: rgba(244, 63, 94, 0.1);">
+          <div style="display: flex; align-items: center; gap: 10px; color: var(--accent-rose);">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <div style="font-weight: 700;">Extraction Error</div>
+          </div>
+          <div id="extractionErrorMsg" style="font-size: 0.82rem; color: var(--text-primary); margin-top: 4px;"></div>
+        </div>
+
+        <!-- Page Navigator & View Mode -->
+        <div style="display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; flex-wrap: wrap; gap: 8px;" id="pageNavControls">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary);">
+              Intermediate Representation:
+            </div>
+            <select id="docViewModeSelect" style="padding: 2px 6px; font-size: 0.75rem; background: rgba(0,0,0,0.3); color: var(--text-primary); border: 1px solid var(--card-border); border-radius: var(--radius-sm);">
+              <option value="extracted" selected>Extracted Elements View</option>
+              <option value="split">Original & Extracted Split View</option>
+            </select>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <button class="btn btn-secondary btn-sm" id="prevPageBtn" disabled>◀ Prev</button>
+            <span style="font-family: var(--font-mono); font-size: 0.8rem;" id="pageNumberDisplay">Page 1 / 1</span>
+            <button class="btn btn-secondary btn-sm" id="nextPageBtn" disabled>Next ▶</button>
+          </div>
+        </div>
+
+        <!-- Split View Container (Holds Original Preview and Elements Stream) -->
+        <div id="docViewerWrapper" style="display: flex; gap: 12px; height: calc(100vh - 215px); min-height: 480px;">
+          <!-- Original Document / Image Preview Pane (Shown when Split View selected) -->
+          <div id="docOriginalPreviewPane" style="display: none; flex: 1; background: rgba(0,0,0,0.25); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 12px; overflow: auto; text-align: center;">
+            <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; margin-bottom: 8px;">Original Source Page</div>
+            <img id="docOriginalPreviewImg" style="max-width: 100%; max-height: 85%; border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); object-fit: contain;" alt="Original document page">
+          </div>
+
+          <!-- Extracted Elements Stream -->
+          <div class="elements-stream" id="elementsStreamContainer" style="flex: 1; height: 100%;">
+            <div style="text-align: center; padding: 60px 20px; color: var(--text-muted);">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin: 0 auto 12px; display: block; opacity: 0.5;">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+              </svg>
+              <div style="font-weight: 600; font-size: 1rem;">No document loaded yet</div>
+              <div style="font-size: 0.8rem; margin-top: 4px;">Drop a PDF, Word DOCX, TXT file, or image above to extract its intermediate structure.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ========================================================
+       VIEW 2: CNC PLOTTER STUDIO (EXISTING VIEW)
+       ======================================================== -->
+  <main class="studio-layout" id="plotterStudioView" style="display: none;">
+
+    <!-- Column 1: Document & Handwriting Typography -->
+    <div class="panel-container">
+
+      <!-- Input Source Selector Tabs -->
+      <div class="source-nav-tabs">
+        <button class="source-tab-btn active" id="sourceTextBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="4 7 4 4 20 4 20 7"></polyline>
+            <line x1="9" y1="20" x2="15" y2="20"></line>
+            <line x1="12" y1="4" x2="12" y2="20"></line>
+          </svg>
+          Text Handwriting
+        </button>
+        <button class="source-tab-btn" id="sourceImageBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+          Image Vectorizer
+        </button>
+        <button class="source-tab-btn" id="sourceDocBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+            <polyline points="10 9 9 9 8 9"></polyline>
+          </svg>
+          Document Engine
+        </button>
+      </div>
+
+      <!-- Container 1: Text Handwriting Controls -->
+      <div id="textModeContainer">
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">Plotter Document Input</h2>
+          </div>
+          <div class="form-group">
+            <textarea id="documentTextInput" placeholder="Enter text to write..."></textarea>
+          </div>
+        </div>
+
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">Handwriting Style</h2>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fontFamilySelect">Font Family</label>
+            <select id="fontFamilySelect">
+              <option value="hershey_simplex">Hershey Simplex (Clean Single-Stroke)</option>
+              <option value="hershey_script" selected>Hershey Script (Cursive Handwriting)</option>
+              <option value="hershey_serif">Hershey Serif (Classical Stroke)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fontSizeInput">Font Size: <span class="form-val-badge" id="fontSizeBadge">4.5 mm</span></label>
+            <input type="range" id="fontSizeInput" min="2.0" max="14.0" step="0.5" value="4.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="lineSpacingInput">Line Spacing: <span class="form-val-badge" id="lineSpacingBadge">8.0 mm</span></label>
+            <input type="range" id="lineSpacingInput" min="4.0" max="20.0" step="0.5" value="8.0">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="letterSpacingInput">Letter Spacing: <span class="form-val-badge" id="letterSpacingBadge">0.4 mm</span></label>
+            <input type="range" id="letterSpacingInput" min="0.0" max="2.0" step="0.1" value="0.4">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="wordSpacingInput">Word Spacing: <span class="form-val-badge" id="wordSpacingBadge">2.5 mm</span></label>
+            <input type="range" id="wordSpacingInput" min="1.0" max="6.0" step="0.2" value="2.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Text Alignment</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+              <button type="button" class="btn btn-secondary btn-sm active" id="alignLeftBtn">Left</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="alignCenterBtn">Center</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="alignRightBtn">Right</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">Humanizer Dynamics</h2>
+            <label style="cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 0.78rem;">
+              <input type="checkbox" id="humanizeEnabledCheck" checked> Active
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="baselineJitterInput">Baseline Drift: <span class="form-val-badge" id="baselineJitterBadge">0.18 mm</span></label>
+            <input type="range" id="baselineJitterInput" min="0.0" max="1.0" step="0.02" value="0.18">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="slantInput">Slant Angle: <span class="form-val-badge" id="slantBadge">5.0°</span></label>
+            <input type="range" id="slantInput" min="-15.0" max="20.0" step="1.0" value="5.0">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="slantJitterInput">Slant Wobble: <span class="form-val-badge" id="slantJitterBadge">1.5°</span></label>
+            <input type="range" id="slantJitterInput" min="0.0" max="6.0" step="0.5" value="1.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="spacingJitterInput">Micro-Spacing Jitter: <span class="form-val-badge" id="spacingJitterBadge">0.10 mm</span></label>
+            <input type="range" id="spacingJitterInput" min="0.0" max="0.50" step="0.02" value="0.10">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="humanizeSeedInput">Repeatable Deterministic Seed</label>
+            <div style="display: flex; gap: 6px;">
+              <input type="number" id="humanizeSeedInput" placeholder="Auto / Random" style="flex: 1; font-family: var(--font-mono); font-size: 0.8rem;">
+              <button type="button" class="btn btn-secondary btn-sm" id="randomizeSeedBtn" title="Generate New Seed">🎲 Roll</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Container 2: Image Vectorizer Controls -->
+      <div id="imageModeContainer" style="display: none;">
+        <!-- Image Upload Card -->
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+              Raster Image Input
+            </h2>
+          </div>
+
+          <!-- Image Dropzone -->
+          <div class="dropzone-container" id="vecImageDropzone" style="padding: 20px 14px;">
+            <div class="dropzone-icon" style="width: 44px; height: 44px;">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+            </div>
+            <div>
+              <div style="font-weight: 600; font-size: 0.88rem;">Drop PNG or JPG image here</div>
+              <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">or click to browse from disk</div>
+            </div>
+            <div class="file-type-chips">
+              <span class="type-chip">PNG</span>
+              <span class="type-chip">JPG / JPEG</span>
+              <span class="type-chip">WEBP</span>
+            </div>
+            <input type="file" id="vecFileInput" accept="image/png,image/jpeg,image/jpg,image/webp" style="display: none;">
+          </div>
+
+          <!-- Image Preview Box -->
+          <div id="vecPreviewContainer" style="display: none; margin-top: 10px;">
+            <div style="position: relative; text-align: center; background: rgba(0,0,0,0.3); border-radius: var(--radius-md); padding: 8px; border: 1px solid var(--card-border);">
+              <img id="vecPreviewImg" style="max-height: 140px; max-width: 100%; border-radius: 4px; object-fit: contain;" alt="Selected raster image">
+              <button class="btn btn-secondary btn-sm" id="vecRemoveImgBtn" style="position: absolute; top: 8px; right: 8px; padding: 2px 8px; font-size: 0.7rem; background: rgba(0,0,0,0.7);">✕ Remove</button>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 0.74rem; color: var(--text-secondary); font-family: var(--font-mono);">
+              <span id="vecImageFilename" style="overflow: hidden; text-overflow: ellipsis; max-width: 160px; white-space: nowrap;">image.png</span>
+              <span id="vecImageDimensions">0 × 0 px</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vectorization Settings Card -->
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              Vectorization Settings
+            </h2>
+          </div>
+
+          <!-- Mode Selector -->
+          <div class="form-group">
+            <label class="form-label" for="vecModeSelect">Extraction Mode</label>
+            <select id="vecModeSelect">
+              <option value="centerline" selected>Mode B: Centerline (1-px Skeleton)</option>
+              <option value="outline">Mode A: Outline (Contour Perimeter)</option>
+            </select>
+          </div>
+
+          <!-- Thinning Algorithm -->
+          <div class="form-group">
+            <label class="form-label" for="vecThinningSelect">Skeleton Thinning Algorithm</label>
+            <select id="vecThinningSelect">
+              <option value="rosenfeld" selected>Rosenfeld 3×3 LUT (Text & diagonal-safe — Recommended)</option>
+              <option value="zhang_suen">Zhang-Suen (Medial-axis skeleton)</option>
+            </select>
+          </div>
+
+          <!-- Curve Fitting Mode -->
+          <div class="form-group">
+            <label class="form-label" for="vecCurveFitSelect">Curve Fitting Approximation</label>
+            <select id="vecCurveFitSelect">
+              <option value="bezier" selected>Schneider Cubic Bézier (Smooth Curves)</option>
+              <option value="rdp">Ramer-Douglas-Peucker (Polygons)</option>
+            </select>
+          </div>
+
+          <!-- Bézier Error Tolerance -->
+          <div class="form-group">
+            <label class="form-label" for="vecBezierEpsInput">Bézier Tolerance: <span class="form-val-badge" id="vecBezierEpsBadge">0.05 mm</span></label>
+            <input type="range" id="vecBezierEpsInput" min="0.01" max="0.20" step="0.01" value="0.05">
+          </div>
+
+          <!-- Consensus Curve Smoothness (Outlier Filter) -->
+          <div class="form-group">
+            <label class="form-label" for="vecSmoothnessInput">Curve Smoothness (Outlier Filter): <span class="form-val-badge" id="vecSmoothnessBadge">45% (Balanced)</span></label>
+            <input type="range" id="vecSmoothnessInput" min="0.0" max="1.0" step="0.05" value="0.45">
+          </div>
+
+          <!-- Primitive Snapping & Sub-Pixel Refinement -->
+          <div class="toggle-switch-row" style="margin-bottom: 6px;">
+            <span style="font-size: 0.82rem; font-weight: 500;">Snap Straight Lines & Circular Arcs</span>
+            <input type="checkbox" id="vecSnapPrimitivesCheck" checked>
+          </div>
+          <div class="toggle-switch-row" style="margin-bottom: 10px;">
+            <span style="font-size: 0.82rem; font-weight: 500;">Sub-Pixel Edge Refinement</span>
+            <input type="checkbox" id="vecSubpixelCheck" checked>
+          </div>
+
+          <!-- DPI Input -->
+          <div class="form-group">
+            <label class="form-label" for="vecDpiInput">Source Resolution: <span class="form-val-badge" id="vecDpiBadge">96 DPI</span></label>
+            <input type="range" id="vecDpiInput" min="48" max="300" step="12" value="96">
+          </div>
+
+          <!-- Dead-end Spur Pruning -->
+          <div class="form-group">
+            <label class="form-label" for="vecSpurInput">Spur Pruning Limit: <span class="form-val-badge" id="vecSpurBadge">0.20 mm</span></label>
+            <input type="range" id="vecSpurInput" min="0.0" max="2.0" step="0.05" value="0.20">
+          </div>
+
+          <!-- RDP Simplification -->
+          <div class="form-group">
+            <label class="form-label" for="vecRdpInput">RDP Polyline Decimation: <span class="form-val-badge" id="vecRdpBadge">0.05 mm</span></label>
+            <input type="range" id="vecRdpInput" min="0.01" max="0.25" step="0.01" value="0.05">
+          </div>
+
+          <!-- Page Envelope Fit Mode -->
+          <div class="form-group">
+            <label class="form-label" for="vecFitModeSelect">Page Boundary Envelope</label>
+            <select id="vecFitModeSelect">
+              <option value="contain" selected>Contain (Scale to margins if larger)</option>
+              <option value="fit">Fit Page (Scale to fill margins)</option>
+              <option value="raw_mm">Raw Physical mm (Direct DPI scale)</option>
+            </select>
+          </div>
+
+          <!-- Air Travel Optimization -->
+          <div class="toggle-switch-row" style="margin-bottom: 8px;">
+            <span style="font-size: 0.82rem; font-weight: 500;">TSP Air Travel Optimization</span>
+            <input type="checkbox" id="vecOptimizeTravelCheck" checked>
+          </div>
+
+          <!-- Before/After Comparison Overlay Toggle -->
+          <div class="toggle-switch-row" style="margin-bottom: 12px;">
+            <span style="font-size: 0.82rem; font-weight: 500;">Overlay Raster Comparison</span>
+            <input type="checkbox" id="vecCompareToggle">
+          </div>
+
+          <!-- Vectorize Button -->
+          <button class="btn btn-primary" id="vectorizeBtn" style="width: 100%;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            Vectorize Image
+          </button>
+
+          <!-- Status & Feedback Area -->
+          <div id="vecStatusAlert" style="display: none; margin-top: 10px; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 0.78rem;"></div>
+
+          <!-- Vectorization Stats Summary -->
+          <div id="vecStatsCard" class="stats-counter-strip" style="display: none; margin-top: 10px; background: rgba(0,0,0,0.25); border-radius: var(--radius-sm); padding: 8px 10px;">
+            <div class="stat-item">
+              <span>Strokes:</span>
+              <span class="stat-val" id="statVecStrokes">0</span>
+            </div>
+            <div class="stat-item">
+              <span>Points:</span>
+              <span class="stat-val" id="statVecPoints">0</span>
+            </div>
+            <div class="stat-item">
+              <span>Size:</span>
+              <span class="stat-val" id="statVecSize">0 × 0 mm</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Container 3: Document Engine Plotter Controls -->
+      <div id="docModeContainer" style="display: none;">
+        <div class="section-card glass-panel">
+          <div class="section-header">
+            <h2 class="section-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+              </svg>
+              Document Plotter Job
+            </h2>
+          </div>
+
+          <!-- Document Info Card -->
+          <div style="background: rgba(0,0,0,0.25); border-radius: var(--radius-sm); padding: 10px; margin-bottom: 12px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <div style="font-weight: 700; font-size: 0.9rem;" id="plotterDocTitle">No Document Loaded</div>
+              <span class="source-badge pdf" id="plotterDocBadge">PDF</span>
+            </div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px;" id="plotterDocId">ID: None</div>
+          </div>
+
+          <!-- Page Selection -->
+          <div class="form-group">
+            <label class="form-label">Plot Document Page</label>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <button class="btn btn-secondary btn-sm" id="plotterPrevPageBtn">◀ Prev</button>
+              <select id="plotterPageSelect" style="flex: 1; font-size: 0.8rem; padding: 5px;">
+                <option value="1">Page 1</option>
+              </select>
+              <button class="btn btn-secondary btn-sm" id="plotterNextPageBtn">Next ▶</button>
+            </div>
+          </div>
+
+          <!-- Elements Breakdown -->
+          <div class="stats-counter-strip" style="background: rgba(0,0,0,0.25); border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 12px;" id="plotterElemStats">
+            <div class="stat-item"><span>Headings:</span><span class="stat-val" id="statPlotHeadings">0</span></div>
+            <div class="stat-item"><span>Paragraphs:</span><span class="stat-val" id="statPlotParagraphs">0</span></div>
+            <div class="stat-item"><span>Tables:</span><span class="stat-val" id="statPlotTables">0</span></div>
+            <div class="stat-item"><span>Graphics:</span><span class="stat-val" id="statPlotGraphics">0</span></div>
+          </div>
+
+          <!-- Font & Style Controls for Document Text -->
+          <div class="form-group">
+            <label class="form-label" for="docFontFamilySelect">Plotter Handwriting Font</label>
+            <select id="docFontFamilySelect">
+              <option value="hershey_sans" selected>Hershey Sans 1-Stroke</option>
+              <option value="hershey_serif">Hershey Serif 1-Stroke</option>
+              <option value="hershey_script">Hershey Script 1-Stroke</option>
+            </select>
+          </div>
+
+          <!-- Diagram & Image Vectorization Options -->
+          <div class="form-group">
+            <label class="form-label" for="docDiagramModeSelect">Diagram Vectorization</label>
+            <select id="docDiagramModeSelect">
+              <option value="centerline" selected>Centerline (Medial-Axis Skeleton)</option>
+              <option value="outline">Outline (Perimeter Contours)</option>
+            </select>
+          </div>
+
+          <!-- Document Page Margins -->
+          <div class="form-group">
+            <label class="form-label">Page Margins (mm)</label>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div>
+                <label style="font-size: 0.7rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Left / Right</label>
+                <div style="display: flex; gap: 4px;">
+                  <input type="number" id="docMarginLeftInput" value="15" min="5" max="50" step="1" title="Left Margin mm" style="padding: 4px; font-size: 0.78rem; width: 100%;">
+                  <input type="number" id="docMarginRightInput" value="15" min="5" max="50" step="1" title="Right Margin mm" style="padding: 4px; font-size: 0.78rem; width: 100%;">
+                </div>
+              </div>
+              <div>
+                <label style="font-size: 0.7rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Top / Bottom</label>
+                <div style="display: flex; gap: 4px;">
+                  <input type="number" id="docMarginTopInput" value="15" min="5" max="50" step="1" title="Top Margin mm" style="padding: 4px; font-size: 0.78rem; width: 100%;">
+                  <input type="number" id="docMarginBottomInput" value="15" min="5" max="50" step="1" title="Bottom Margin mm" style="padding: 4px; font-size: 0.78rem; width: 100%;">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bed Boundary Safety Indicator -->
+          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 6px 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: var(--radius-sm);">
+            <div class="status-dot" style="background: var(--accent-emerald);"></div>
+            <span style="font-size: 0.78rem; font-weight: 600; color: var(--accent-emerald);" id="plotterBedSafetyBadge">Plotter Bed Safe (Within 300 × 220 mm)</span>
+          </div>
+
+          <!-- Action Buttons -->
+          <button class="btn btn-primary" id="replotDocPageBtn" style="width: 100%; margin-bottom: 8px; background: linear-gradient(135deg, #0284c7, #2563eb);">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            Re-Plot This Page
+          </button>
+
+          <button class="btn btn-secondary btn-sm" id="backToDocEditorBtn" style="width: 100%;">
+            ← Back to Document Editor
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Column 2: Center Stage Viewport (SVG Preview & Kinematic Simulator) -->
+    <div class="center-viewport">
+      <div class="viewport-nav glass-panel">
+        <div class="tab-group">
+          <button class="tab-btn active" id="tabSvgBtn">Physical SVG Preview</button>
+          <button class="tab-btn" id="tabSimBtn">Toolpath 2D Simulator</button>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-secondary); flex-wrap: wrap;">
+          <div class="btn-group" style="display: flex; gap: 2px;">
+            <button class="btn btn-secondary btn-sm" id="zoomOutBtn" title="Zoom Out" style="padding: 2px 7px; font-size: 0.8rem;">−</button>
+            <button class="btn btn-secondary btn-sm" id="zoomInBtn" title="Zoom In" style="padding: 2px 7px; font-size: 0.8rem;">+</button>
+            <button class="btn btn-secondary btn-sm" id="fitPageBtn" title="Fit to Viewport" style="padding: 2px 7px; font-size: 0.72rem;">Fit</button>
+            <button class="btn btn-secondary btn-sm" id="resetZoomBtn" title="Reset 100%" style="padding: 2px 7px; font-size: 0.72rem;">100%</button>
+          </div>
+          <span style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-cyan); min-width: 90px;" id="coordInspectorBadge">X: 0.0 Y: 0.0 mm</span>
+          <label style="display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 0.75rem;">
+            <input type="checkbox" id="showRapidToggle"> Rapid
+          </label>
+          <span style="font-family: var(--font-mono); color: var(--accent-cyan); font-size: 0.75rem;" id="pageDimBadge">A4: 210 × 297 mm</span>
+          <select id="exportDpiSelect" title="Raster Export Resolution" style="padding: 2px 5px; font-size: 0.75rem; background: rgba(0,0,0,0.3); color: var(--text-primary); border: 1px solid var(--card-border); border-radius: var(--radius-sm);">
+            <option value="300">300 DPI</option>
+            <option value="600" selected>600 DPI (Default)</option>
+            <option value="800">800 DPI</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" id="downloadSvgBtn" style="padding: 2px 8px; font-size: 0.75rem;">Download SVG</button>
+          <button class="btn btn-secondary btn-sm" id="downloadPngBtn" style="padding: 2px 8px; font-size: 0.75rem;">Download PNG</button>
+        </div>
+      </div>
+
+      <div class="canvas-container" id="mainCanvasContainer">
+        <div class="paper-sheet-wrapper" id="svgContainerWrapper">
+          <div id="svgMountPoint"></div>
+        </div>
+        <canvas id="simulatorCanvas" style="display: none;"></canvas>
+      </div>
+
+      <div class="simulator-controls-bar glass-panel" id="simulatorControlsBar" style="display: none;">
+        <div class="playback-buttons" style="display: flex; gap: 4px;">
+          <button class="btn btn-secondary btn-sm" id="simStepBackBtn" title="Step Back (|◀)" style="padding: 2px 7px;">|◀</button>
+          <button class="btn btn-secondary btn-sm" id="simPlayPauseBtn" style="min-width: 55px;">Play</button>
+          <button class="btn btn-secondary btn-sm" id="simStepFwdBtn" title="Step Forward (▶|)" style="padding: 2px 7px;">▶|</button>
+          <button class="btn btn-secondary btn-sm" id="simResetBtn">Reset</button>
+        </div>
+        <div class="scrubber-container">
+          <span style="font-family: var(--font-mono); font-size: 0.75rem;" id="simProgressTime">0.0s / 0.0s</span>
+          <input type="range" id="simScrubber" min="0" max="100" value="0" style="flex: 1;">
+          <span style="font-family: var(--font-mono); font-size: 0.75rem;" id="simSegmentCount">0 segs</span>
+        </div>
+        <select id="simSpeedSelect" style="width: 75px; font-size: 0.75rem; padding: 4px;">
+          <option value="1">1x</option>
+          <option value="2">2x</option>
+          <option value="5" selected>5x</option>
+          <option value="15">15x</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Column 3: Metrics & CNC Control -->
+    <div class="panel-container">
+      <div class="section-card glass-panel">
+        <div class="section-header">
+          <h2 class="section-title">Kinematics & Telemetry</h2>
+          <span class="status-pill" style="padding: 2px 8px; font-size: 0.7rem;" id="validationPill">
+            <span class="status-dot"></span> Validated
+          </span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-label">Draw Distance</div>
+            <div class="metric-value" id="metricDrawDist">0.0 mm</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Rapid Air Move</div>
+            <div class="metric-value" id="metricRapidDist">0.0 mm</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Estimated Time</div>
+            <div class="metric-value" id="metricEstTime">0.0 s</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Pen Lifts</div>
+            <div class="metric-value" id="metricPenLifts">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-card glass-panel">
+        <div class="section-header">
+          <h2 class="section-title">Generated G-Code</h2>
+          <div style="display: flex; gap: 6px;">
+            <button class="btn btn-secondary btn-sm" id="copyGCodeBtn">Copy</button>
+            <button class="btn btn-secondary btn-sm" id="downloadGCodeBtn">Download</button>
+          </div>
+        </div>
+        <div class="gcode-viewer-container" id="gcodeViewer">; G-Code will appear here...</div>
+      </div>
+
+      <div class="section-card glass-panel">
+        <div class="section-header">
+          <h2 class="section-title">FluidNC Wi-Fi Direct</h2>
+          <button class="btn btn-secondary btn-sm" id="refreshStatusBtn">Poll ?</button>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="fluidncIpInput" value="192.168.1.100" placeholder="ESP32 IP Address" style="font-family: var(--font-mono); font-size: 0.82rem;">
+          <label style="display: flex; align-items: center; gap: 4px; font-size: 0.75rem; white-space: nowrap; cursor: pointer;">
+            <input type="checkbox" id="mockToggle" checked> Mock Mode
+          </label>
+        </div>
+        <div style="margin-top: 6px; text-align: center;">
+          <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 6px;">MANUAL JOG (10mm)</div>
+          <div class="jog-pad-grid">
+            <div></div><button class="btn btn-secondary jog-btn" id="jogYPlusBtn">Y+</button><div></div>
+            <button class="btn btn-secondary jog-btn" id="jogXMinusBtn">X-</button>
+            <button class="btn btn-secondary jog-btn" id="jogHomeBtn">⌂</button>
+            <button class="btn btn-secondary jog-btn" id="jogXPlusBtn">X+</button>
+            <div></div><button class="btn btn-secondary jog-btn" id="jogYMinusBtn">Y-</button><div></div>
+          </div>
+        </div>
+        <div style="display: flex; gap: 6px; margin-top: 8px;">
+          <button class="btn btn-primary" id="streamJobBtn" style="flex: 1;">Stream Job to FluidNC</button>
+          <button class="btn btn-danger" id="emergencyStopBtn" style="background: var(--accent-rose); border-color: var(--accent-rose); color: white; padding: 0 12px; font-weight: 700; border-radius: var(--radius-sm);" title="Emergency Stop / Abort (M112)">STOP ⚠</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- CNC Machine Configuration Modal -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal-dialog">
+      <div class="section-header" style="margin-bottom: 18px;">
+        <h2 class="section-title" style="font-size: 1.1rem;">CNC Machine Configuration</h2>
+        <button class="btn btn-secondary btn-sm" id="closeSettingsBtn">✕</button>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="form-group">
+          <label class="form-label" for="cfgProfileName">Profile Name</label>
+          <input type="text" id="cfgProfileName" value="AxiDraw / FluidNC Plotter">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="cfgWorkX">Work Area X Max (mm)</label>
+            <input type="number" id="cfgWorkX" value="300.0" step="10">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfgWorkY">Work Area Y Max (mm)</label>
+            <input type="number" id="cfgWorkY" value="220.0" step="10">
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="cfgFeedDraw">Draw Speed (G1 mm/min)</label>
+            <input type="number" id="cfgFeedDraw" value="1800.0" step="100">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfgFeedTravel">Travel Speed (G0 mm/min)</label>
+            <input type="number" id="cfgFeedTravel" value="3500.0" step="100">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cfgPenMechanism">Pen Lift Actuator</label>
+          <select id="cfgPenMechanism">
+            <option value="z_axis" selected>Z-Axis Stepper Motor (G0/G1 Z moves)</option>
+            <option value="servo_pwm">RC Servo / Spindle PWM (M3 / M5 commands)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cfgOriginCorner">Coordinate Origin & Y-Axis Direction</label>
+          <select id="cfgOriginCorner">
+            <option value="top_left" selected>Top-Left (Screen / AxiDraw Style, +Y Down)</option>
+            <option value="bottom_left">Bottom-Left (Standard CNC / FluidNC / Grbl, +Y Up)</option>
+          </select>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="cfgPenUpZ">Pen Up Z (mm)</label>
+            <input type="number" id="cfgPenUpZ" value="5.0" step="0.5">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfgPenDownZ">Pen Down Z (mm)</label>
+            <input type="number" id="cfgPenDownZ" value="0.0" step="0.5">
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="cfgPenUpCmd">Servo Up Command</label>
+            <input type="text" id="cfgPenUpCmd" value="M5">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cfgPenDownCmd">Servo Down Command</label>
+            <input type="text" id="cfgPenDownCmd" value="M3 S1000">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cfgPenDelay">Pen Up/Down Dwell Delay (ms)</label>
+          <input type="number" id="cfgPenDelay" value="50" step="10">
+        </div>
+        <div class="toggle-switch-row">
+          <span style="font-size: 0.85rem; font-weight: 500;">TSP Air Travel Optimization</span>
+          <input type="checkbox" id="cfgOptimizeTravel" checked>
+        </div>
+        <div class="toggle-switch-row">
+          <span style="font-size: 0.85rem; font-weight: 500;">G2/G3 Biarc Arc Fitting (CNC Curves)</span>
+          <input type="checkbox" id="cfgEnableArcs">
+        </div>
+        <div class="toggle-switch-row">
+          <span style="font-size: 0.85rem; font-weight: 500;">Auto-Clamp Bed Coordinates</span>
+          <input type="checkbox" id="cfgAutoClampBed">
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+          <button class="btn btn-secondary" id="cancelSettingsBtn">Cancel</button>
+          <button class="btn btn-primary" id="saveSettingsBtn">Save Configuration</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-notice" id="toastNotice">Changes saved successfully!</div>
+
+  <script>
+    if (window.location.protocol === 'file:') {
+      window.addEventListener('DOMContentLoaded', function () {
+        var warning = document.createElement('div');
+        warning.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#b91c1c;color:#ffffff;padding:14px 20px;z-index:999999;font-family:system-ui,sans-serif;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;gap:12px;text-align:center;';
+        warning.innerHTML = '<strong>⚠️ Local Server Required:</strong> Browsers block ES Modules on file:// protocol. Please open <strong><a href="http://localhost:8000/studio" style="color:#fef08a;text-decoration:underline;">http://localhost:8000/studio</a></strong> to use all features.';
+        document.body.prepend(warning);
+      });
+    }
+  </script>
+  <script src="config.js"></script>
+  <script type="module" src="app/studio.js?v=1.2.3"></script>
+</body>
+</html>

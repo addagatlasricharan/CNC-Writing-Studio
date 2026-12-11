@@ -1,0 +1,30 @@
+# Python / virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+venv/
+.venv/
+backend/venv/
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Runtime storage, generated outputs & logs
+storage/documents/*
+!storage/documents/.gitkeep
+generated/*
+!generated/.gitkeep
+backend/data_output/
+*.log
+
+# Scratch / IDE / Node / platform build dirs
+scratch/
+node_modules/
+.vercel/
+.netlify/
+.DS_Store
+Thumbs.db
