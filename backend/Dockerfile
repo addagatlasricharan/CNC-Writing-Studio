@@ -20,9 +20,15 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 COPY . /app/backend
 
+RUN mkdir -p /app/storage/documents /app/generated \
+    && chmod -R 777 /app/storage /app/generated
+
 ENV PYTHONPATH=/app/backend
 ENV PYTHONUNBUFFERED=1
 ENV PORT=8000
+ENV MALLOC_ARENA_MAX=2
+ENV OMP_NUM_THREADS=1
+ENV OPENBLAS_NUM_THREADS=1
 
 EXPOSE 8000
 

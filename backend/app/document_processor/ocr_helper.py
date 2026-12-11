@@ -58,7 +58,7 @@ class OcrService:
         if cls._engine is None:
             try:
                 from rapidocr_onnxruntime import RapidOCR
-                cls._engine = RapidOCR()
+                cls._engine = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
                 logger.info("RapidOCR initialized successfully.")
             except Exception as e:
                 logger.warning(f"Could not initialize RapidOCR: {e}")
