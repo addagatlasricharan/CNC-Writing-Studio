@@ -192,8 +192,7 @@ CNC/
 │       └── cnc/                    # FluidNC HTTP/Telnet client & Mock controller
 ├── docs/
 │   ├── ARCHITECTURE.md             # Local/LAN hardware architecture notes
-│   └── images/                     # 3D hero, pipeline & tutorial visuals
-├── tests/unit/                     # Automated pytest regression & feature suite
+│   └── images/                     # 3D hero, showcase, pipeline & tutorial visuals
 ├── storage/                        # Runtime documents & machine_profiles.json (gitignored)
 ├── generated/                      # Output artifacts (gitignored)
 ├── docker-compose.yml              # Optional local Docker Compose setup
@@ -204,23 +203,23 @@ CNC/
 
 ---
 
-## 🧪 Automated Testing
+## 🧪 Verification & Test Summary
 
-Run the full unit and regression test suite from the workspace root:
+The full automated `pytest` suite is kept **local-only (gitignored)** and is intentionally not published to this repository.
 
-```powershell
-# Windows PowerShell
-$env:PYTHONPATH='backend'; backend\venv\Scripts\pytest tests/unit -v
-```
-
-```bash
-# Linux / macOS
-PYTHONPATH=backend pytest tests/unit -v
-```
-
-Recent verification on this codebase:
-- Full `tests/unit` suite (`215` tests): **213 passed** on initial run; the **2** failures caught in the newly added security/parser regression tests (`parse_grbl_status` non-Grbl tag check and omitting untrusted tokens from aborted G-code comments) were fixed immediately, followed by **30 passed** across the 4 affected modules (`test_audit_fixes_regression.py`, `test_gcode_service.py`, `test_fluidnc_client.py`, `test_pipeline_e2e.py`).
-- Frontend JavaScript syntax checks (`node --check`) passed with exit code `0`.
+Latest local verification results:
+- **215 unit & regression tests** covering:
+  - PDF, DOCX, TXT, Markdown & image ingestion (multi-column reading order, table extraction & continuation, run-level formatting, hyperlinks, merged cells, Unicode, UTF-16, auto-pagination)
+  - OCR normalization & multi-diagram / grid-table segmentation (including RGBA transparent & skewed mixed images)
+  - Single-stroke handwriting rendering (all 11 fonts, connected cursive, local RNG determinism, unsupported glyph reporting)
+  - Raster-to-vector modes (`zhang_suen`, `rosenfeld`, `bezier`, `rdp`) & intact diagram switching
+  - Millimeter SVG export (color validation & XML escaping) & memory-capped raster PNG export
+  - G-code validation (bed bounds, `safe_park_x/y`, single-line `M`/`S` command allowlist, TSP optimizer, `G2/G3` arcs, kinematic simulator parity)
+  - FluidNC Grbl status parser (non-Grbl rejection, `WCO`/`WPos`/`Home`/`Door:0`), mock E-stop `Alarm` lock, and profile persistence
+  - Security checks (`vectorize-image` path allowlist HTTP `403`, consistent invalid `doc_id` HTTP `400`, LAN-only config)
+- Initial full run: **213 passed**, **2** edge cases caught by the new regression tests (`parse_grbl_status` non-Grbl tag check and omitting rejected command strings from aborted G-code comments).
+- Both edge cases were fixed immediately and re-verified across the 4 affected modules: **30 passed** (`0` failed).
+- Frontend JavaScript syntax checks (`node --check` on `config.js`, `services/api.js`, `app/studio.js`): **passed** (exit code `0`).
 
 ---
 

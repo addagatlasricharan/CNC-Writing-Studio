@@ -28,3 +28,7 @@ node_modules/
 .netlify/
 .DS_Store
 Thumbs.db
+
+# Private local-only test suite (kept on device, never pushed)
+tests/
+backend/tests/
