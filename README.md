@@ -32,6 +32,18 @@
 </p>
 <p align="center"><sub><i>Illustrative product showcase: unified Document Engine &amp; Plotter Studio with 11 single-stroke fonts, pen-up rapid travel visualization, bed-bounds safety validation, and local ESP32 Wi-Fi control.</i></sub></p>
 
+### 🖥️ Studio Interface Gallery
+
+| Image Vectorizer (Flower → Vector) | Text Handwriting (Cursive + Humanizer) |
+| :---: | :---: |
+| <img src="docs/images/ui-vectorizer-flower.jpg" alt="CNC Handwriting Studio UI — Image Vectorizer mode tracing botanical flower artwork into valid blue plotter strokes" width="100%" /> | <img src="docs/images/ui-text-handwriting.jpg" alt="CNC Handwriting Studio UI — Text Handwriting mode rendering Hershey Script cursive notes with slant and baseline jitter" width="100%" /> |
+| <sub><i>`Mode A: Outline` · `Extra High Precision` · `Rosenfeld 3x3 LUT` · `Schneider Cubic Bezier`</i></sub> | <sub><i>`Hershey Script (Cursive)` · `Slant` · `Baseline Jitter` · `Humanize`</i></sub> |
+
+<p align="center">
+  <img src="docs/images/ui-toolpath-simulator.jpg" alt="CNC Handwriting Studio UI — Toolpath 2D Simulator showing botanical centerline strokes, dashed rapid-travel lines, nozzle crosshair, and Bounds Safe G-code" width="100%" />
+</p>
+<p align="center"><sub><i>Illustrative UI renders modeled directly on the dark glassmorphic studio layout: `Toolpath 2D Simulator` with live nozzle marker, dashed rapid-travel arcs, playback speed control, and `G2` circular arc G-code output.</i></sub></p>
+
 ---
 
 ## ✨ Core Features
