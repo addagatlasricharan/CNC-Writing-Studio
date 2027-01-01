@@ -12,7 +12,11 @@ Base coordinate grid: Y is from 0 (top of cap) to 20 (baseline), descenders reac
 """
 
 from typing import Dict, Any, List, Tuple
-from .cursive_data import CURSIVE_LOWERCASE_GLYPHS
+from .cursive_data import (
+    CURSIVE_LOWERCASE_GLYPHS,
+    CURSIVE_UPPERCASE_GLYPHS,
+    CURSIVE_DIGITS_AND_PUNCT,
+)
 
 # Simplex Sans-Serif Single Stroke Glyphs
 HERSHEY_SIMPLEX: Dict[str, Dict[str, Any]] = {
@@ -133,7 +137,64 @@ HERSHEY_SIMPLEX: Dict[str, Dict[str, Any]] = {
     'Δ': {'width': 16, 'strokes': [[(8, 1), (1, 19), (15, 19), (8, 1)]]},
     'Ω': {'width': 16, 'strokes': [[(1, 19), (4, 19), (4, 16), (2, 12), (2, 7), (5, 2), (11, 2), (14, 7), (14, 12), (12, 16), (12, 19), (15, 19)]]},
     '∞': {'width': 16, 'strokes': [[(8, 10), (5, 6), (2, 6), (1, 10), (2, 14), (5, 14), (8, 10), (11, 6), (14, 6), (15, 10), (14, 14), (11, 14), (8, 10)]]},
+    # Extended Unicode punctuation, bullets, logic, math & relational symbols
+    '∅': {'width': 16, 'strokes': [[(8, 2), (4, 4), (2, 8), (2, 12), (4, 16), (8, 18), (12, 16), (14, 12), (14, 8), (12, 4), (8, 2)], [(2, 18), (14, 2)]]},
+    'Ø': {'width': 16, 'strokes': [[(8, 2), (4, 4), (2, 8), (2, 12), (4, 16), (8, 18), (12, 16), (14, 12), (14, 8), (12, 4), (8, 2)], [(2, 18), (14, 2)]]},
+    'ø': {'width': 13, 'strokes': [[(7, 6), (3, 7), (2, 12), (2, 15), (3, 19), (7, 20), (11, 18), (12, 13), (12, 9), (8, 6), (7, 6)], [(2, 20), (12, 6)]]},
+    '◆': {'width': 14, 'strokes': [[(7, 3), (12, 10), (7, 17), (2, 10), (7, 3)]]},
+    '◇': {'width': 14, 'strokes': [[(7, 3), (12, 10), (7, 17), (2, 10), (7, 3)]]},
+    '❖': {'width': 14, 'strokes': [[(7, 3), (11, 7), (7, 10), (3, 7), (7, 3)], [(7, 10), (11, 14), (7, 17), (3, 14), (7, 10)]]},
+    '▪': {'width': 10, 'strokes': [[(3, 8), (7, 8), (7, 12), (3, 12), (3, 8)], [(4, 9), (6, 11)]]},
+    '▫': {'width': 10, 'strokes': [[(3, 8), (7, 8), (7, 12), (3, 12), (3, 8)]]},
+    '■': {'width': 14, 'strokes': [[(3, 5), (11, 5), (11, 15), (3, 15), (3, 5)], [(4, 10), (10, 10)]]},
+    '□': {'width': 14, 'strokes': [[(3, 5), (11, 5), (11, 15), (3, 15), (3, 5)]]},
+    '●': {'width': 10, 'strokes': [[(3, 10), (4, 8), (6, 8), (7, 10), (6, 12), (4, 12), (3, 10)], [(4, 10), (6, 10)]]},
+    '◦': {'width': 10, 'strokes': [[(3, 10), (4, 8), (6, 8), (7, 10), (6, 12), (4, 12), (3, 10)]]},
+    '✓': {'width': 14, 'strokes': [[(2, 11), (6, 17), (12, 4)]]},
+    '✔': {'width': 14, 'strokes': [[(2, 11), (6, 17), (12, 4)]]},
+    '▲': {'width': 14, 'strokes': [[(7, 4), (2, 16), (12, 16), (7, 4)]]},
+    '▼': {'width': 14, 'strokes': [[(2, 5), (12, 5), (7, 17), (2, 5)]]},
+    '↑': {'width': 12, 'strokes': [[(6, 18), (6, 2)], [(2, 7), (6, 2), (10, 7)]]},
+    '↓': {'width': 12, 'strokes': [[(6, 2), (6, 18)], [(2, 13), (6, 18), (10, 13)]]},
+    '↔': {'width': 16, 'strokes': [[(1, 10), (15, 10)], [(5, 6), (1, 10), (5, 14)], [(11, 6), (15, 10), (11, 14)]]},
+    '⇒': {'width': 16, 'strokes': [[(1, 8), (12, 8)], [(1, 12), (12, 12)], [(9, 5), (15, 10), (9, 15)]]},
+    '⇔': {'width': 16, 'strokes': [[(4, 8), (12, 8)], [(4, 12), (12, 12)], [(6, 5), (1, 10), (6, 15)], [(10, 5), (15, 10), (10, 15)]]},
+    '∈': {'width': 14, 'strokes': [[(12, 4), (5, 4), (2, 7), (2, 13), (5, 16), (12, 16)], [(2, 10), (11, 10)]]},
+    '∉': {'width': 14, 'strokes': [[(12, 4), (5, 4), (2, 7), (2, 13), (5, 16), (12, 16)], [(2, 10), (11, 10)], [(4, 18), (10, 2)]]},
+    '⊂': {'width': 14, 'strokes': [[(12, 4), (5, 4), (2, 7), (2, 13), (5, 16), (12, 16)]]},
+    '⊆': {'width': 14, 'strokes': [[(12, 3), (5, 3), (2, 6), (2, 11), (5, 14), (12, 14)], [(2, 18), (12, 18)]]},
+    '∪': {'width': 14, 'strokes': [[(2, 4), (2, 13), (5, 16), (9, 16), (12, 13), (12, 4)]]},
+    '∩': {'width': 14, 'strokes': [[(2, 16), (2, 7), (5, 4), (9, 4), (12, 7), (12, 16)]]},
+    '∧': {'width': 14, 'strokes': [[(2, 16), (7, 4), (12, 16)]]},
+    '∨': {'width': 14, 'strokes': [[(2, 4), (7, 16), (12, 4)]]},
+    '∂': {'width': 14, 'strokes': [[(4, 4), (8, 2), (11, 5), (11, 14), (8, 18), (4, 18), (2, 15), (2, 11), (5, 9), (11, 11)]]},
+    '∇': {'width': 16, 'strokes': [[(1, 3), (15, 3), (8, 18), (1, 3)]]},
+    '⋈': {'width': 16, 'strokes': [[(2, 4), (2, 16), (14, 4), (14, 16), (2, 4)]]},
+    '⟕': {'width': 16, 'strokes': [[(0, 4), (4, 4), (4, 16), (0, 16)], [(4, 4), (14, 16), (14, 4), (4, 16)]]},
+    '⟖': {'width': 16, 'strokes': [[(2, 4), (2, 16), (12, 4), (12, 16), (2, 4)], [(12, 4), (16, 4)], [(12, 16), (16, 16)]]},
+    '·': {'width': 6,  'strokes': [[(3, 9), (3, 11)]]},
+    '∙': {'width': 6,  'strokes': [[(3, 9), (3, 11)]]},
+    '…': {'width': 16, 'strokes': [[(2, 19), (2, 20)], [(8, 19), (8, 20)], [(14, 19), (14, 20)]]},
+    'α': {'width': 14, 'strokes': [[(12, 7), (8, 17), (5, 19), (2, 17), (2, 10), (5, 7), (8, 9), (11, 18), (13, 19)]]},
+    'β': {'width': 14, 'strokes': [[(2, 24), (2, 5), (5, 1), (9, 1), (11, 4), (10, 8), (6, 10), (11, 12), (12, 16), (9, 19), (4, 19), (2, 17)]]},
+    'γ': {'width': 14, 'strokes': [[(2, 7), (7, 17)], [(12, 7), (6, 23), (5, 25), (4, 23), (6, 18)]]},
+    'δ': {'width': 14, 'strokes': [[(9, 2), (5, 1), (3, 3), (5, 6), (10, 9), (11, 15), (8, 19), (4, 19), (2, 16), (2, 11), (6, 8), (10, 10)]]},
+    'θ': {'width': 14, 'strokes': [[(7, 1), (3, 4), (2, 10), (3, 16), (7, 19), (11, 16), (12, 10), (11, 4), (7, 1)], [(2, 10), (12, 10)]]},
+    'λ': {'width': 14, 'strokes': [[(2, 2), (5, 2), (12, 19)], [(7, 10), (2, 19)]]},
+    'σ': {'width': 15, 'strokes': [[(14, 7), (6, 7), (3, 9), (2, 14), (4, 19), (9, 19), (11, 15), (10, 9), (7, 7)]]},
 }
+
+# Unicode punctuation & symbol aliases so typography & PDF extraction never emit '?'
+_ALIAS_GLYPHS = {
+    '−': '-', '–': '-', '—': '-', '‐': '-', '‑': '-', '‒': '-',
+    '‘': "'", '’': "'", '‚': "'", '′': "'", '`': "'",
+    '“': '"', '”': '"', '„': '"', '″': '"',
+    '➔': '→', '➢': '→', '➤': '→', '➜': '→',
+    '∗': '*', '×': '×', '÷': '÷', '•': '•', '●': '●',
+}
+for _alias_c, _target_c in _ALIAS_GLYPHS.items():
+    if _target_c in HERSHEY_SIMPLEX and _alias_c not in HERSHEY_SIMPLEX:
+        HERSHEY_SIMPLEX[_alias_c] = HERSHEY_SIMPLEX[_target_c]
 
 # Programmatically generate single-stroke mathematical superscripts and subscripts
 _SUPER_MAP = {
@@ -165,15 +226,26 @@ for _s_char, _base_char in _SUB_MAP.items():
 # Cursive / Script Handwriting Single Stroke Glyphs
 HERSHEY_SCRIPT: Dict[str, Dict[str, Any]] = {}
 for char, data in HERSHEY_SIMPLEX.items():
+    if char in CURSIVE_UPPERCASE_GLYPHS:
+        up = CURSIVE_UPPERCASE_GLYPHS[char]
+        HERSHEY_SCRIPT[char] = {'width': up['width'], 'strokes': [list(st) for st in up['strokes']]}
+        continue
+    if char in CURSIVE_LOWERCASE_GLYPHS:
+        lo = CURSIVE_LOWERCASE_GLYPHS[char]
+        st_list = [list(st) for st in lo['strokes']] + [list(d) for d in lo.get('delayed', [])]
+        HERSHEY_SCRIPT[char] = {'width': lo['width'], 'strokes': st_list}
+        continue
+    if char in CURSIVE_DIGITS_AND_PUNCT:
+        dg = CURSIVE_DIGITS_AND_PUNCT[char]
+        HERSHEY_SCRIPT[char] = {'width': dg['width'], 'strokes': [list(st) for st in dg['strokes']]}
+        continue
     if not data['strokes']:
         HERSHEY_SCRIPT[char] = {'width': data['width'], 'strokes': []}
         continue
-    # Add fluid cursive loops and slants to Simplex strokes for authentic script look
     script_strokes: List[List[Tuple[float, float]]] = []
     for stroke in data['strokes']:
         new_stroke: List[Tuple[float, float]] = []
         for x, y in stroke:
-            # Shear X based on Y to introduce natural slant
             slanted_x = x + (20.0 - y) * 0.22
             new_stroke.append((round(slanted_x, 2), y))
         script_strokes.append(new_stroke)
@@ -191,8 +263,31 @@ for char, data in HERSHEY_SIMPLEX.items():
         serif_strokes.append([(data['width'] * 0.1, 20), (data['width'] * 0.4, 20)])
     HERSHEY_SERIF[char] = {'width': data['width'], 'strokes': serif_strokes}
 
+from app.renderer.mq_pro_data import MQ_PRO_FONTS
+
+MQ_PRO_CURSIVE_FONTS = frozenset({
+    "mq_pro_15",
+    "mq_pro_18",
+    "mq_pro_19",
+    "mq_pro_38",
+    "mq_pro_40",
+})
+
+
+def effective_letter_spacing(font_family: str, letter_spacing_mm: float) -> float:
+    """Return effective inter-character gap so cursive handwriting stays naturally connected."""
+    if font_family == "hershey_script":
+        return letter_spacing_mm * 0.20
+    if font_family in MQ_PRO_CURSIVE_FONTS:
+        return letter_spacing_mm * 0.25
+    if font_family.startswith("mq_pro_"):
+        return letter_spacing_mm * 0.55
+    return letter_spacing_mm
+
+
 FONTS: Dict[str, Dict[str, Dict[str, Any]]] = {
     'hershey_simplex': HERSHEY_SIMPLEX,
     'hershey_script': HERSHEY_SCRIPT,
     'hershey_serif': HERSHEY_SERIF,
+    **MQ_PRO_FONTS,
 }

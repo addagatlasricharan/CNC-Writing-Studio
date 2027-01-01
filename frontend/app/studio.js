@@ -1,39 +1,4 @@
-import { StudioAPI } from '../services/api.js?v=1.2.1';
-
-// Defensive fallback in case browser cached an older services/api.js
-if (typeof StudioAPI.convertDocumentToPlotter !== 'function') {
-  StudioAPI.convertDocumentToPlotter = async function(documentId, pageNumber = 1, options = {}) {
-    const API_BASE = (() => {
-      if (typeof window !== 'undefined') {
-        const configured = window.__CNC_CONFIG__?.API_BASE_URL?.trim();
-        if (configured) {
-          return `${configured.replace(/\/+$/, '')}/api`;
-        }
-        const hostname = window.location.hostname || 'localhost';
-        const port = window.location.port;
-        if (port === '8000' || port === '' || !port) {
-          return `${window.location.origin}/api`;
-        }
-        return `http://${hostname}:8000/api`;
-      }
-      return 'http://localhost:8000/api';
-    })();
-    const res = await fetch(`${API_BASE}/pipeline/document-to-plotter`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        document_id: documentId,
-        page_number: pageNumber,
-        options,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: res.statusText }));
-      throw new Error(err.detail || 'Document-to-plotter conversion failed');
-    }
-    return await res.json();
-  };
-}
+import { StudioAPI } from '../services/api.js?v=1.3.0';
 
 // Preset Templates for Plotter Studio
 const PRESETS = {
@@ -106,13 +71,18 @@ class StudioApp {
     this.fileUploadInput = document.getElementById('fileUploadInput');
     this.uploadProgressBarContainer = document.getElementById('uploadProgressBarContainer');
     this.uploadProgressBar = document.getElementById('uploadProgressBar');
+    this.extractionStatusText = document.getElementById('extractionStatusText');
 
     this.ocrModeSelect = document.getElementById('ocrModeSelect');
     this.preserveImagesCheck = document.getElementById('preserveImagesCheck');
+    this.docEngineGatewaySelect = document.getElementById('docEngineGatewaySelect');
+    this.docEngineVectorModeSelect = document.getElementById('docEngineVectorModeSelect');
     this.reExtractBtn = document.getElementById('reExtractBtn');
 
     this.directPasteInput = document.getElementById('directPasteInput');
     this.submitPasteBtn = document.getElementById('submitPasteBtn');
+    this.refreshSavedDocsBtn = document.getElementById('refreshSavedDocsBtn');
+    this.savedDocsList = document.getElementById('savedDocsList');
 
     this.loadSamplePdfBtn = document.getElementById('loadSamplePdfBtn');
     this.loadSampleDocxBtn = document.getElementById('loadSampleDocxBtn');
@@ -128,6 +98,8 @@ class StudioApp {
     this.statCharCount = document.getElementById('statCharCount');
     this.statOcrStatusBadge = document.getElementById('statOcrStatusBadge');
     this.extractionErrorCard = document.getElementById('extractionErrorCard');
+    this.extractionErrorHeader = document.getElementById('extractionErrorHeader');
+    this.extractionErrorTitle = document.getElementById('extractionErrorTitle');
     this.extractionErrorMsg = document.getElementById('extractionErrorMsg');
 
     this.prevPageBtn = document.getElementById('prevPageBtn');
@@ -161,6 +133,7 @@ class StudioApp {
     this.statPlotTables = document.getElementById('statPlotTables');
     this.statPlotGraphics = document.getElementById('statPlotGraphics');
     this.docFontFamilySelect = document.getElementById('docFontFamilySelect');
+    this.docGatewayModeSelect = document.getElementById('docGatewayModeSelect');
     this.docDiagramModeSelect = document.getElementById('docDiagramModeSelect');
     this.plotterBedSafetyBadge = document.getElementById('plotterBedSafetyBadge');
     this.replotDocPageBtn = document.getElementById('replotDocPageBtn');
@@ -181,6 +154,7 @@ class StudioApp {
     this.vecImageFilename = document.getElementById('vecImageFilename');
     this.vecImageDimensions = document.getElementById('vecImageDimensions');
     this.vecModeSelect = document.getElementById('vecModeSelect');
+    this.vecQualitySelect = document.getElementById('vecQualitySelect');
     this.vecThinningSelect = document.getElementById('vecThinningSelect');
     this.vecCurveFitSelect = document.getElementById('vecCurveFitSelect');
     this.vecBezierEpsInput = document.getElementById('vecBezierEpsInput');
@@ -333,9 +307,38 @@ class StudioApp {
 
     // Pasted Text
     this.submitPasteBtn.addEventListener('click', () => this.submitPastedText());
+    this.refreshSavedDocsBtn?.addEventListener('click', () => this.loadSavedDocuments());
 
     // Re-extract
     this.reExtractBtn.addEventListener('click', () => this.reExtractCurrentDocument());
+
+    // Hybrid DOC Engine Gateway Selector (Document Engine Tab)
+    this.docEngineGatewaySelect?.addEventListener('change', (e) => {
+      const mode = e.target.value || 'native';
+      if (this.docGatewayModeSelect) {
+        this.docGatewayModeSelect.value = mode;
+      }
+      this.showToast(mode === 'hybrid_crop' ? 'Hybrid DOC Engine enabled for diagrams & charts.' : 'Native DOC Engine (Default) selected.');
+      if (this.currentSourceMode === 'document' && this.activeDoc) {
+        this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect?.value || '1', 10));
+      }
+    });
+
+    // Document Extraction Mode Selector (Mode A: Outline / Mode B: Centerline)
+    this.docEngineVectorModeSelect?.addEventListener('change', (e) => {
+      const vectorMode = e.target.value || 'centerline';
+      if (this.docDiagramModeSelect) {
+        this.docDiagramModeSelect.value = vectorMode;
+      }
+      this.showToast(
+        vectorMode === 'outline'
+          ? 'Mode A (Outline Contours) selected for diagrams & embedded images.'
+          : 'Mode B (Centerline Skeleton) selected for diagrams & embedded images.'
+      );
+      if (this.currentSourceMode === 'document' && this.activeDoc) {
+        this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect?.value || '1', 10));
+      }
+    });
 
     // Page Navigator
     this.prevPageBtn.addEventListener('click', () => this.changePage(-1));
@@ -367,6 +370,29 @@ class StudioApp {
     this.plotterPrevPageBtn?.addEventListener('click', () => this.changePlotterDocPage(-1));
     this.plotterNextPageBtn?.addEventListener('click', () => this.changePlotterDocPage(1));
     this.plotterPageSelect?.addEventListener('change', () => this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect.value, 10)));
+    this.docGatewayModeSelect?.addEventListener('change', (e) => {
+      const mode = e.target.value || 'native';
+      if (this.docEngineGatewaySelect) {
+        this.docEngineGatewaySelect.value = mode;
+      }
+      if (this.currentSourceMode === 'document' && this.activeDoc) {
+        this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect?.value || '1', 10));
+      }
+    });
+    this.docDiagramModeSelect?.addEventListener('change', (e) => {
+      const vectorMode = e.target.value || 'centerline';
+      if (this.docEngineVectorModeSelect) {
+        this.docEngineVectorModeSelect.value = vectorMode;
+      }
+      this.showToast(
+        vectorMode === 'outline'
+          ? 'Mode A (Outline Contours) selected.'
+          : 'Mode B (Centerline Skeleton) selected.'
+      );
+      if (this.currentSourceMode === 'document' && this.activeDoc) {
+        this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect?.value || '1', 10));
+      }
+    });
     this.replotDocPageBtn?.addEventListener('click', () => this.sendActiveDocumentToPlotter(parseInt(this.plotterPageSelect.value, 10)));
     this.backToDocEditorBtn?.addEventListener('click', () => this.switchMode('doc_engine'));
 
@@ -703,27 +729,98 @@ class StudioApp {
     this.extractionErrorCard.style.display = 'none';
   }
 
+  setExtractionStatus(state, message) {
+    if (!this.extractionStatusText) return;
+    if (!message) {
+      this.extractionStatusText.style.display = 'none';
+      this.extractionStatusText.textContent = '';
+      this.extractionStatusText.className = 'extraction-status-text';
+      return;
+    }
+    this.extractionStatusText.style.display = 'flex';
+    this.extractionStatusText.className = `extraction-status-text ${state || ''}`.trim();
+    this.extractionStatusText.textContent = message;
+  }
+
+  showWarning(msg) {
+    this.extractionErrorCard.style.display = 'block';
+    this.extractionErrorCard.style.borderColor = 'var(--accent-amber)';
+    this.extractionErrorCard.style.background = 'rgba(245, 158, 11, 0.1)';
+    if (this.extractionErrorHeader) this.extractionErrorHeader.style.color = 'var(--accent-amber)';
+    if (this.extractionErrorTitle) this.extractionErrorTitle.textContent = 'Completed with Warnings';
+    this.extractionErrorMsg.textContent = msg;
+  }
+
   showError(msg) {
     this.extractionErrorCard.style.display = 'block';
+    this.extractionErrorCard.style.borderColor = 'var(--accent-rose)';
+    this.extractionErrorCard.style.background = 'rgba(244, 63, 94, 0.1)';
+    if (this.extractionErrorHeader) this.extractionErrorHeader.style.color = 'var(--accent-rose)';
+    if (this.extractionErrorTitle) this.extractionErrorTitle.textContent = 'Extraction Error';
     this.extractionErrorMsg.textContent = msg;
+  }
+
+  resolveAssetUrl(filePath) {
+    if (!filePath) return '';
+    let norm = String(filePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (norm.startsWith('documents/')) {
+      norm = `storage/${norm}`;
+    }
+    return `/${norm}`;
+  }
+
+  sanitizeCssColor(color) {
+    if (!color || typeof color !== 'string') return '';
+    const trimmed = color.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(trimmed)) return trimmed;
+    if (/^[a-zA-Z]{3,20}$/.test(trimmed)) return trimmed;
+    return '';
   }
 
   async uploadAndProcessFile(file) {
     this.hideError();
+
+    // Client-side pre-validation for clear, immediate feedback
+    const allowedExts = ['.pdf', '.docx', '.doc', '.txt', '.md', '.rtf', '.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.webp'];
+    const lowerName = (file?.name || '').toLowerCase();
+    const hasValidExt = allowedExts.some((ext) => lowerName.endsWith(ext));
+    if (!hasValidExt) {
+      this.setExtractionStatus('error', 'Failed: Unsupported file format');
+      this.showError(`Unsupported file format for "${file?.name || 'unknown'}". Supported: PDF, DOCX, TXT, MD, PNG, JPG, JPEG, BMP, TIFF, WEBP.`);
+      return;
+    }
+    if (file.size === 0) {
+      this.setExtractionStatus('error', 'Failed: Empty file');
+      this.showError(`File "${file.name}" is empty (0 bytes).`);
+      return;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      this.setExtractionStatus('error', 'Failed: File too large');
+      this.showError(`File "${file.name}" exceeds the 50 MB upload limit.`);
+      return;
+    }
+
     this.uploadProgressBarContainer.style.display = 'block';
     this.uploadProgressBar.style.width = '10%';
+    this.setExtractionStatus('', `Uploading ${file.name}...`);
 
     try {
       // 1. Upload
       const uploadRes = await StudioAPI.uploadDocument(file, (pct) => {
-        this.uploadProgressBar.style.width = `${Math.min(90, Math.max(10, pct))}%`;
+        this.uploadProgressBar.style.width = `${Math.min(85, Math.max(10, pct))}%`;
+        this.setExtractionStatus('', `Uploading ${file.name} (${pct}%)...`);
       });
 
-      this.uploadProgressBar.style.width = '95%';
+      this.uploadProgressBar.style.width = '92%';
 
       // 2. Extract
       const ocrMode = this.ocrModeSelect.value;
       const preserveImages = this.preserveImagesCheck.checked;
+      const isImage = uploadRes.source_type === 'image';
+      const statusLabel = isImage
+        ? 'OCR processing image text & graphics...'
+        : (ocrMode === 'force' ? 'OCR processing document pages...' : 'Processing document structure...');
+      this.setExtractionStatus('', statusLabel);
 
       const intDoc = await StudioAPI.extractDocument(uploadRes.document_id, {
         ocr_mode: ocrMode,
@@ -739,10 +836,18 @@ class StudioApp {
       this.activeDoc = intDoc;
       this.currentPageIndex = 0;
       this.renderDocumentUI();
-      this.showToast('Document extracted successfully!');
+      if (intDoc.metadata?.status === 'warning') {
+        this.setExtractionStatus('warning', `Completed with warnings (${intDoc.metadata.total_words} words)`);
+        this.showToast('Extraction completed with warnings — review notice.');
+      } else {
+        this.setExtractionStatus('ready', `Completed: ${intDoc.metadata.total_words} words across ${intDoc.metadata.page_count} page(s)`);
+        this.showToast('Document extracted successfully!');
+      }
+      this.loadSavedDocuments();
 
     } catch (e) {
       this.uploadProgressBarContainer.style.display = 'none';
+      this.setExtractionStatus('error', `Failed: ${e.message}`);
       this.showError(`Upload / Extraction failed: ${e.message}`);
     }
   }
@@ -750,11 +855,13 @@ class StudioApp {
   async submitPastedText() {
     const text = this.directPasteInput.value.trim();
     if (!text) {
-      alert('Please enter or paste some text first.');
+      this.setExtractionStatus('error', 'Failed: Empty pasted text');
+      this.showError('Please enter or paste some text before ingesting.');
       return;
     }
 
     this.hideError();
+    this.setExtractionStatus('', 'Processing pasted text...');
     try {
       const uploadRes = await StudioAPI.uploadPastedText(text, 'Pasted_Notes');
       const intDoc = await StudioAPI.extractDocument(uploadRes.document_id);
@@ -762,21 +869,32 @@ class StudioApp {
       this.currentPageIndex = 0;
       this.renderDocumentUI();
       this.directPasteInput.value = '';
+      this.setExtractionStatus('ready', `Completed: ${intDoc.metadata.total_words} words extracted`);
       this.showToast('Pasted text ingested and parsed!');
+      this.loadSavedDocuments();
     } catch (e) {
+      this.setExtractionStatus('error', `Failed: ${e.message}`);
       this.showError(`Pasted text processing error: ${e.message}`);
     }
   }
 
   async loadSample(sampleType) {
     this.hideError();
+    this.setExtractionStatus('', sampleType === 'image' ? 'OCR processing sample image...' : `Processing sample ${sampleType.toUpperCase()}...`);
     try {
       const intDoc = await StudioAPI.loadSampleDocument(sampleType);
       this.activeDoc = intDoc;
       this.currentPageIndex = 0;
       this.renderDocumentUI();
+      if (intDoc.metadata?.status === 'warning') {
+        this.setExtractionStatus('warning', `Completed with warnings (${sampleType.toUpperCase()} sample)`);
+      } else {
+        this.setExtractionStatus('ready', `Completed: ${sampleType.toUpperCase()} sample loaded`);
+      }
       this.showToast(`Loaded ${sampleType.toUpperCase()} sample fixture!`);
+      this.loadSavedDocuments();
     } catch (e) {
+      this.setExtractionStatus('error', `Failed to load ${sampleType.toUpperCase()} sample`);
       this.showError(`Could not load ${sampleType} sample: ${e.message}`);
     }
   }
@@ -789,6 +907,8 @@ class StudioApp {
 
     this.hideError();
     const docId = this.activeDoc.document_id;
+    const isOcrLikely = this.activeDoc.source_type === 'image' || this.ocrModeSelect.value === 'force';
+    this.setExtractionStatus('', isOcrLikely ? 'OCR processing document...' : 'Processing document...');
     try {
       const intDoc = await StudioAPI.extractDocument(docId, {
         ocr_mode: this.ocrModeSelect.value,
@@ -796,8 +916,14 @@ class StudioApp {
       });
       this.activeDoc = intDoc;
       this.renderDocumentUI();
+      if (intDoc.metadata?.status === 'warning') {
+        this.setExtractionStatus('warning', `Completed with warnings (${intDoc.metadata.total_words} words)`);
+      } else {
+        this.setExtractionStatus('ready', `Completed: ${intDoc.metadata.total_words} words extracted`);
+      }
       this.showToast('Document re-extracted!');
     } catch (e) {
+      this.setExtractionStatus('error', `Failed: ${e.message}`);
       this.showError(`Re-extraction error: ${e.message}`);
     }
   }
@@ -822,19 +948,21 @@ class StudioApp {
     this.statWordCount.textContent = meta.total_words;
     this.statCharCount.textContent = meta.total_characters;
 
-    if (meta.status === 'warning') {
+    if (meta.status === 'error') {
+      this.statOcrStatusBadge.innerHTML = '<span class="type-chip" style="background: rgba(244, 63, 94, 0.2); color: #fb7185;">Failed</span>';
+      this.showError(meta.error_message || 'Document extraction failed.');
+    } else if (meta.status === 'warning') {
       this.statOcrStatusBadge.innerHTML = '<span class="type-chip" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">Completed with warnings</span>';
       if (meta.warning_message) {
-        this.extractionErrorCard.style.display = 'block';
-        this.extractionErrorCard.style.borderColor = 'var(--accent-amber)';
-        this.extractionErrorCard.style.background = 'rgba(245, 158, 11, 0.1)';
-        this.extractionErrorMsg.textContent = `Warning: ${meta.warning_message}`;
+        this.showWarning(meta.warning_message);
       }
     } else if (meta.ocr_applied) {
+      this.hideError();
       this.statOcrStatusBadge.innerHTML = '<span class="type-chip" style="background: rgba(168, 85, 247, 0.2); color: #c084fc;">OCR Applied</span>';
     } else if (meta.ocr_needed) {
       this.statOcrStatusBadge.innerHTML = '<span class="type-chip" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">OCR Needed</span>';
     } else {
+      this.hideError();
       this.statOcrStatusBadge.innerHTML = '<span class="type-chip" style="background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan);">Native Vector</span>';
     }
 
@@ -877,6 +1005,25 @@ class StudioApp {
 
       let html = '';
 
+      const buildRunsPreview = (el) => {
+        if (!el.runs || !el.runs.length || el.ocr_corrected) return '';
+        const runsHtml = el.runs.map((r) => {
+          const fmt = r.formatting || {};
+          const styles = [];
+          if (fmt.bold) styles.push('font-weight: 700;');
+          if (fmt.italic) styles.push('font-style: italic;');
+          if (fmt.underline) styles.push('text-decoration: underline;');
+          const safeColor = this.sanitizeCssColor(fmt.color);
+          if (safeColor) styles.push(`color: ${safeColor};`);
+          if (fmt.highlight) styles.push('background: rgba(250, 204, 21, 0.25); padding: 0 2px; border-radius: 2px;');
+          const subSup = fmt.superscript ? 'sup' : (fmt.subscript ? 'sub' : null);
+          const escaped = this.escapeHtml(r.text);
+          const inner = subSup ? `<${subSup}>${escaped}</${subSup}>` : escaped;
+          return `<span style="${styles.join(' ')}">${inner}</span>`;
+        }).join('');
+        return `<div class="runs-visual-preview">${runsHtml}</div>`;
+      };
+
       if (elem.type === 'heading') {
         const ocrBadge = elem.ocr_confidence != null 
           ? `<span style="font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3);">OCR: ${Math.round(elem.ocr_confidence * 100)}%</span>`
@@ -884,25 +1031,11 @@ class StudioApp {
         const correctedBadge = elem.ocr_corrected
           ? `<span style="font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);">✓ Corrected</span>`
           : '';
-
-        let runsPreview = '';
-        if (elem.runs && elem.runs.length > 0) {
-          const runsHtml = elem.runs.map(r => {
-            const fmt = r.formatting || {};
-            const styles = [];
-            if (fmt.bold) styles.push('font-weight: 700;');
-            if (fmt.italic) styles.push('font-style: italic;');
-            if (fmt.underline) styles.push('text-decoration: underline;');
-            if (fmt.color) styles.push(`color: ${fmt.color};`);
-            if (fmt.highlight) styles.push('background: rgba(250, 204, 21, 0.25);');
-            return `<span style="${styles.join(' ')}">${this.escapeHtml(r.text)}</span>`;
-          }).join('');
-          runsPreview = `<div class="runs-visual-preview" style="padding: 6px 10px; background: rgba(0,0,0,0.3); border-radius: 6px; margin-bottom: 6px; border: 1px solid rgba(255,255,255,0.05);">${runsHtml}</div>`;
-        }
+        const runsPreview = buildRunsPreview(elem);
 
         html = `
           <div class="elem-meta-header">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span class="elem-type-tag" style="color: #c084fc;">HEADING LEVEL ${elem.level}</span>
               ${ocrBadge}
               ${correctedBadge}
@@ -916,8 +1049,11 @@ class StudioApp {
         const fmtBadges = [];
         if (elem.formatting?.bold) fmtBadges.push('Bold');
         if (elem.formatting?.italic) fmtBadges.push('Italic');
+        if (elem.formatting?.underline) fmtBadges.push('Underline');
         if (elem.formatting?.font_name) fmtBadges.push(elem.formatting.font_name);
-        if (elem.formatting?.color) fmtBadges.push(elem.formatting.color);
+        if (elem.formatting?.font_size_pt) fmtBadges.push(`${elem.formatting.font_size_pt}pt`);
+        const safeMetaColor = this.sanitizeCssColor(elem.formatting?.color);
+        if (safeMetaColor) fmtBadges.push(safeMetaColor);
         const fmtStr = fmtBadges.length ? `[${fmtBadges.join(', ')}]` : '';
 
         const ocrBadge = elem.ocr_confidence != null 
@@ -926,33 +1062,16 @@ class StudioApp {
         const correctedBadge = elem.ocr_corrected
           ? `<span style="font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);">✓ Corrected</span>`
           : '';
-
-        let runsPreview = '';
-        if (elem.runs && elem.runs.length > 0) {
-          const runsHtml = elem.runs.map(r => {
-            const fmt = r.formatting || {};
-            const styles = [];
-            if (fmt.bold) styles.push('font-weight: 700;');
-            if (fmt.italic) styles.push('font-style: italic;');
-            if (fmt.underline) styles.push('text-decoration: underline;');
-            if (fmt.color) styles.push(`color: ${fmt.color};`);
-            if (fmt.highlight) styles.push('background: rgba(250, 204, 21, 0.25);');
-            const subSup = fmt.superscript ? 'sup' : (fmt.subscript ? 'sub' : null);
-            const escaped = this.escapeHtml(r.text);
-            const inner = subSup ? `<${subSup}>${escaped}</${subSup}>` : escaped;
-            return `<span style="${styles.join(' ')}">${inner}</span>`;
-          }).join('');
-          runsPreview = `<div class="runs-visual-preview" style="padding: 6px 10px; background: rgba(0,0,0,0.3); border-radius: 6px; margin-bottom: 6px; border: 1px solid rgba(255,255,255,0.05);">${runsHtml}</div>`;
-        }
+        const runsPreview = buildRunsPreview(elem);
 
         html = `
           <div class="elem-meta-header">
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <span class="elem-type-tag">PARAGRAPH</span>
               ${ocrBadge}
               ${correctedBadge}
             </div>
-            <span style="font-size: 0.72rem; color: var(--accent-cyan);">${fmtStr}</span>
+            <span style="font-size: 0.72rem; color: var(--accent-cyan);">${this.escapeHtml(fmtStr)}</span>
           </div>
           ${runsPreview}
           <textarea class="elem-content-input" data-field="content">${this.escapeHtml(elem.content)}</textarea>
@@ -961,11 +1080,17 @@ class StudioApp {
         const listItemsHtml = (elem.items || [])
           .map((item, i) => `<li><input type="text" class="elem-content-input list-item-input" data-item-idx="${i}" value="${this.escapeHtml(item)}" style="margin-bottom: 4px;"></li>`)
           .join('');
+        const correctedBadge = elem.ocr_corrected
+          ? `<span style="font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);">✓ Corrected</span>`
+          : '';
 
         const tag = elem.list_type === 'numbered' ? 'ol' : 'ul';
         html = `
           <div class="elem-meta-header">
-            <span class="elem-type-tag">LIST (${elem.list_type.toUpperCase()})</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="elem-type-tag">LIST (${this.escapeHtml(elem.list_type.toUpperCase())})</span>
+              ${correctedBadge}
+            </div>
             <span style="font-size: 0.72rem; color: var(--text-muted);">${(elem.items || []).length} items</span>
           </div>
           <${tag} style="padding-left: 20px;">
@@ -983,9 +1108,18 @@ class StudioApp {
           rowsHtml += '<tr>' + row.map((c, ci) => `<td><input type="text" class="elem-content-input table-cell-input" data-row-idx="${ri}" data-col-idx="${ci}" value="${this.escapeHtml(c)}"></td>`).join('') + '</tr>';
         });
 
+        const contBadges = [];
+        if (elem.continued_from_previous_page) contBadges.push('<span class="table-continuation-badge">Continued from prev page</span>');
+        if (elem.continues_on_next_page) contBadges.push('<span class="table-continuation-badge">Continues on next page</span>');
+        const tblIdBadge = elem.table_id ? `<span style="font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-muted);">${this.escapeHtml(elem.table_id)}</span>` : '';
+
         html = `
           <div class="elem-meta-header">
-            <span class="elem-type-tag" style="color: #fbbf24;">TABLE</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span class="elem-type-tag" style="color: #fbbf24;">TABLE</span>
+              ${tblIdBadge}
+              ${contBadges.join('')}
+            </div>
             <span style="font-size: 0.72rem; color: var(--text-muted);">${(elem.rows || []).length} rows × ${(elem.headers || []).length || (elem.rows?.[0]?.length || 0)} cols</span>
           </div>
           <div style="overflow-x: auto;">
@@ -996,10 +1130,11 @@ class StudioApp {
           </div>
         `;
       } else if (elem.type === 'diagram' || elem.type === 'image') {
-        const imgSrc = elem.file_path ? `/${elem.file_path}` : '';
+        const imgSrc = this.resolveAssetUrl(elem.file_path);
         const isDiag = elem.type === 'diagram' || elem.is_diagram;
         const tagLabel = isDiag ? 'PRESERVED DIAGRAM / GRAPHIC' : 'EMBEDDED IMAGE';
         const badgeColor = isDiag ? '#fb7185' : '#60a5fa';
+        const altSafe = this.escapeHtml(elem.description || elem.caption || 'Graphic');
 
         html = `
           <div class="elem-meta-header">
@@ -1007,10 +1142,10 @@ class StudioApp {
             <span style="font-size: 0.72rem; color: var(--text-muted);">${elem.width_mm || 0} × ${elem.height_mm || 0} mm</span>
           </div>
           <div class="diagram-preview-box">
-            ${imgSrc ? `<img src="${imgSrc}" class="diagram-thumbnail" alt="${elem.description || elem.caption || 'Graphic'}" onerror="this.style.display='none'">` : ''}
+            ${imgSrc ? `<img src="${imgSrc}" class="diagram-thumbnail" alt="${altSafe}" onerror="this.style.display='none'">` : ''}
             <div>
               <div style="font-weight: 600; font-size: 0.86rem; color: var(--text-primary);">${this.escapeHtml(elem.description || elem.caption || 'Embedded Graphic Object')}</div>
-              <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Preserved as non-text vector graphic. Bounding box and dimensions retained for plotter layout.</div>
+              <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Preserved as non-text graphic object. Bounding box and dimensions retained for plotter layout.</div>
             </div>
           </div>
         `;
@@ -1048,6 +1183,8 @@ class StudioApp {
         if (input && input.value !== elem.content) {
           elem.content = input.value;
           elem.ocr_corrected = true;
+          // Clear stale pre-edit run preview so visual display stays consistent with corrected text
+          elem.runs = null;
         }
       } else if (elem.type === 'list') {
         const itemInputs = card.querySelectorAll('.list-item-input');
@@ -1114,7 +1251,69 @@ class StudioApp {
       console.warn('Using default machine settings:', e);
     }
     await this.pollFluidNCStatus();
+    this.loadSavedDocuments();
     this.triggerPipelineDebounced();
+  }
+
+  async loadSavedDocuments() {
+    if (!this.savedDocsList) return;
+    try {
+      const docs = await StudioAPI.listDocuments();
+      if (!Array.isArray(docs) || docs.length === 0) {
+        this.savedDocsList.innerHTML = '<div>No saved documents yet.</div>';
+        return;
+      }
+      this.savedDocsList.innerHTML = '';
+      docs.slice(0, 25).forEach((doc) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px; border:1px solid rgba(148,163,184,0.2); border-radius:6px; background:rgba(15,23,42,0.45);';
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn btn-secondary btn-sm';
+        openBtn.style.cssText = 'flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:3px 6px; font-size:0.75rem;';
+        openBtn.title = `${doc.filename} (${doc.document_id})`;
+        openBtn.textContent = doc.filename || doc.document_id;
+        openBtn.addEventListener('click', async () => {
+          try {
+            const fullDoc = await StudioAPI.getDocumentContent(doc.document_id);
+            this.activeDoc = fullDoc;
+            this.currentPageIndex = 0;
+            this.renderDocumentUI();
+            this.showToast(`Opened ${doc.filename}`);
+          } catch (err) {
+            this.showError(`Could not open ${doc.filename}: ${err.message}`);
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-secondary btn-sm';
+        delBtn.style.cssText = 'padding:3px 7px; font-size:0.72rem; color:var(--accent-rose);';
+        delBtn.title = `Delete ${doc.filename}`;
+        delBtn.textContent = '✕';
+        delBtn.addEventListener('click', async () => {
+          try {
+            await StudioAPI.deleteDocument(doc.document_id);
+            if (this.activeDoc?.document_id === doc.document_id) {
+              this.activeDoc = null;
+              if (this.docSummaryBanner) this.docSummaryBanner.style.display = 'none';
+              if (this.elementsStreamContainer) this.elementsStreamContainer.innerHTML = '';
+            }
+            this.showToast(`Deleted ${doc.filename}`);
+            this.loadSavedDocuments();
+          } catch (err) {
+            this.showError(`Delete failed: ${err.message}`);
+          }
+        });
+
+        row.appendChild(openBtn);
+        row.appendChild(delBtn);
+        this.savedDocsList.appendChild(row);
+      });
+    } catch (e) {
+      this.savedDocsList.innerHTML = '<div>Unable to load saved documents.</div>';
+    }
   }
 
   // --- Stage 2: Image Vectorizer UI & Execution Handlers ---
@@ -1162,14 +1361,25 @@ class StudioApp {
       const marginT = parseFloat(this.docMarginTopInput?.value || '15.0');
       const marginB = parseFloat(this.docMarginBottomInput?.value || '15.0');
 
+      const selectedFont = this.docFontFamilySelect?.value || 'hershey_simplex';
+      const normalizedFont = selectedFont === 'hershey_sans' ? 'hershey_simplex' : selectedFont;
+
+      const activePageObj = this.activeDoc?.pages?.[pageNum - 1] || this.activeDoc?.pages?.[0];
+      const pageW = (activePageObj?.width_mm && activePageObj.width_mm > 10) ? activePageObj.width_mm : 210.0;
+      const pageH = (activePageObj?.height_mm && activePageObj.height_mm > 10) ? activePageObj.height_mm : 297.0;
+
+      const vectorMode = this.docDiagramModeSelect?.value || this.docEngineVectorModeSelect?.value || 'centerline';
       const options = {
-        font_family: this.docFontFamilySelect?.value || 'hershey_sans',
-        diagram_vector_mode: this.docDiagramModeSelect?.value || 'centerline',
-        image_vector_mode: 'outline',
-        auto_fit_bed: true,
+        page_number: pageNum,
+        style: { font_family: normalizedFont },
+        diagram_vector_mode: vectorMode,
+        gateway_mode: this.docEngineGatewaySelect?.value || this.docGatewayModeSelect?.value || 'native',
+        vectorizer_quality: 'extra_high',
+        image_vector_mode: vectorMode,
+        auto_fit_bed: false,
         target_layout: {
-          page_width_mm: 210.0,
-          page_height_mm: 297.0,
+          page_width_mm: pageW,
+          page_height_mm: pageH,
           margin_left_mm: marginL,
           margin_right_mm: marginR,
           margin_top_mm: marginT,
@@ -1216,10 +1426,12 @@ class StudioApp {
 
       // Update bed safety badge
       if (this.plotterBedSafetyBadge) {
-        if (res.warnings && res.warnings.some(w => w.includes('scaled'))) {
-          this.plotterBedSafetyBadge.textContent = 'Auto-Scaled to Fit Bed (300 × 220 mm)';
+        if (res.warnings && res.warnings.some(w => w.includes('rotated'))) {
+          this.plotterBedSafetyBadge.textContent = 'A4 Sheet (210 × 297 mm) • Auto-Rotated G-Code';
+        } else if (res.warnings && res.warnings.some(w => w.includes('scaled'))) {
+          this.plotterBedSafetyBadge.textContent = 'Auto-Scaled to Fit Bed';
         } else {
-          this.plotterBedSafetyBadge.textContent = 'Plotter Bed Safe (Within 300 × 220 mm)';
+          this.plotterBedSafetyBadge.textContent = 'Fixed A4 Sheet (210 × 297 mm)';
         }
       }
 
@@ -1377,13 +1589,14 @@ class StudioApp {
       };
       const bedW = machineSettings.work_area_x_max || 300.0;
       const bedH = machineSettings.work_area_y_max || 220.0;
-      const targetPageW = fitMode === 'raw_mm' ? 210.0 : Math.min(210.0, bedW);
-      const targetPageH = fitMode === 'raw_mm' ? 297.0 : Math.min(297.0, bedH);
+      const targetPageW = 210.0;
+      const targetPageH = 297.0;
 
       const payload = {
         image_base64: this.vectorizerImage.base64,
         config: {
           mode,
+          quality: this.vecQualitySelect?.value || 'extra_high',
           dpi,
           thinning_algorithm: this.vecThinningSelect?.value || 'rosenfeld',
           curve_fit_mode: this.vecCurveFitSelect?.value || 'bezier',
@@ -1513,8 +1726,8 @@ class StudioApp {
       safe_park_y: 0.0,
     };
     const textLayout = {
-      page_width_mm: Math.min(210.0, machineSettings.work_area_x_max || 300.0),
-      page_height_mm: Math.min(297.0, machineSettings.work_area_y_max || 220.0),
+      page_width_mm: 210.0,
+      page_height_mm: 297.0,
       margin_top_mm: 20.0,
       margin_bottom_mm: 20.0,
       margin_left_mm: 20.0,
@@ -1534,6 +1747,7 @@ class StudioApp {
           line_spacing_mm: parseFloat(this.lineSpacingInput.value),
           letter_spacing_mm: parseFloat(this.letterSpacingInput.value),
           word_spacing_mm: parseFloat(this.wordSpacingInput?.value || '2.5'),
+          text_align: this.textAlignment || 'left',
         },
         humanize: {
           enabled: this.humanizeEnabled.checked,
@@ -2004,7 +2218,13 @@ class StudioApp {
       if (this.docOriginalPreviewPane) {
         this.docOriginalPreviewPane.style.display = 'block';
         if (this.docOriginalPreviewImg) {
-          this.docOriginalPreviewImg.src = `/api/v1/documents/${this.activeDoc.document_id}/raw`;
+          const st = this.activeDoc.source_type;
+          const pg = (this.currentPageIndex || 0) + 1;
+          if (st === 'pdf' || st === 'image') {
+            this.docOriginalPreviewImg.src = `/api/v1/documents/${this.activeDoc.document_id}/pages/${pg}/preview`;
+          } else {
+            this.docOriginalPreviewImg.src = `/api/v1/documents/${this.activeDoc.document_id}/raw`;
+          }
         }
       }
       if (this.elementsStreamContainer) {

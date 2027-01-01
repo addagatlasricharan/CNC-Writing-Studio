@@ -1,14 +1,19 @@
 import math
 import random
-from typing import List, Tuple
+import unicodedata
+from typing import List, Tuple, Set
 from app.models.schemas import (
     ExtractedContent,
     RenderingOptions,
     RenderedStrokes,
     BoundingBox,
 )
-from app.renderer.hershey_data import FONTS
-from app.renderer.cursive_data import CURSIVE_LOWERCASE_GLYPHS
+from app.renderer.hershey_data import FONTS, MQ_PRO_CURSIVE_FONTS, effective_letter_spacing
+from app.renderer.cursive_data import (
+    CURSIVE_LOWERCASE_GLYPHS,
+    CURSIVE_UPPERCASE_GLYPHS,
+    CURSIVE_DIGITS_AND_PUNCT,
+)
 
 UNICODE_NORMALIZATION = {
     '“': '"',
@@ -29,9 +34,20 @@ class StrokeEngine:
     def __init__(self):
         pass
 
+    def _resolve_missing_glyph(self, char: str, font_dict: dict, unsupported: Set[str]):
+        """Attempts NFKD base-letter folding for accented Latin chars before '?' fallback."""
+        decomposed = unicodedata.normalize("NFKD", char)
+        base_chars = "".join(c for c in decomposed if not unicodedata.combining(c))
+        if len(base_chars) == 1 and base_chars in font_dict:
+            unsupported.add(char)
+            return font_dict[base_chars]
+        unsupported.add(char)
+        return font_dict.get("?", font_dict.get(" ", {"width": 10, "strokes": []}))
+
     def render(self, content: ExtractedContent, options: RenderingOptions) -> RenderedStrokes:
-        if options.humanize.random_seed is not None:
-            random.seed(options.humanize.random_seed)
+        # Use a local RNG instance so global Python random state is never mutated
+        rng = random.Random(options.humanize.random_seed)
+        unsupported_glyphs: Set[str] = set()
 
         font_name = options.style.font_family
         font_dict = FONTS.get(font_name, FONTS["hershey_simplex"])
@@ -54,13 +70,13 @@ class StrokeEngine:
             y_base = line.y_position_mm
 
             # Line-level wave drift (simulates arm pivoting across the page)
-            wave_phase = random.uniform(0, 2 * math.pi) if options.humanize.enabled else 0.0
+            wave_phase = rng.uniform(0, 2 * math.pi) if options.humanize.enabled else 0.0
 
             words = line.text.split(" ")
             for w_idx, word in enumerate(words):
                 # Word-level slight slant variation
                 if options.humanize.enabled:
-                    word_slant = options.humanize.character_slant_deg + random.gauss(
+                    word_slant = options.humanize.character_slant_deg + rng.gauss(
                         0, options.humanize.slant_jitter_deg
                     )
                 else:
@@ -72,7 +88,7 @@ class StrokeEngine:
                 # Special branch: Genuine Cursive handwriting with connected ligatures
                 if font_name == "hershey_script":
                     cursive_strokes, x_cursor = self._render_cursive_word(
-                        word, x_cursor, y_base, scale, tan_slant, options, wave_phase
+                        word, x_cursor, y_base, scale, tan_slant, options, wave_phase, rng, unsupported_glyphs
                     )
                     for c_stroke in cursive_strokes:
                         all_strokes.append(c_stroke)
@@ -83,7 +99,9 @@ class StrokeEngine:
                             if pt_y_r < y_min: y_min = pt_y_r
                             if pt_y_r > y_max: y_max = pt_y_r
                 else:
-                    # Standard Hershey print rendering
+                    is_mq_pro = font_name.startswith("mq_pro_")
+                    is_mq_cursive = font_name in MQ_PRO_CURSIVE_FONTS
+                    # Standard / MQ_PRO catalog stroke rendering
                     for char in word:
                         norm_char = UNICODE_NORMALIZATION.get(char, char)
                         glyph = font_dict.get(norm_char)
@@ -91,12 +109,16 @@ class StrokeEngine:
                             if norm_char.isspace() or not norm_char.isprintable():
                                 x_cursor += (font_dict.get(" ", {}).get("width", 10) * scale) + options.style.letter_spacing_mm
                                 continue
-                            glyph = font_dict.get("?", font_dict.get(" ", {'width': 10, 'strokes': []}))
+                            glyph = self._resolve_missing_glyph(norm_char, font_dict, unsupported_glyphs)
 
-                        # Baseline jitter per character
+                        # Baseline jitter per character: smooth flowing wave for cursive handwriting
                         if options.humanize.enabled:
-                            char_wave = math.sin(x_cursor * 0.05 + wave_phase) * (options.humanize.baseline_jitter_mm * 0.4)
-                            char_jitter = random.gauss(0, options.humanize.baseline_jitter_mm * 0.6)
+                            if is_mq_cursive:
+                                char_wave = math.sin(x_cursor * 0.045 + wave_phase) * (options.humanize.baseline_jitter_mm * 0.65)
+                                char_jitter = rng.gauss(0, options.humanize.baseline_jitter_mm * 0.15)
+                            else:
+                                char_wave = math.sin(x_cursor * 0.05 + wave_phase) * (options.humanize.baseline_jitter_mm * 0.4)
+                                char_jitter = rng.gauss(0, options.humanize.baseline_jitter_mm * 0.6)
                             char_y_offset = char_wave + char_jitter
                         else:
                             char_y_offset = 0.0
@@ -122,7 +144,13 @@ class StrokeEngine:
                                 raw_stroke.append((pt_x_r, pt_y_r))
 
                             if raw_stroke:
-                                current_stroke = self._smooth_stroke(raw_stroke, scale)
+                                # Preserve dense native Bezier curves from MQ_PRO catalog without bloating vertices
+                                if is_mq_pro and len(raw_stroke) >= 12:
+                                    current_stroke = raw_stroke
+                                elif is_mq_pro:
+                                    current_stroke = self._smooth_stroke(raw_stroke, scale, corner_threshold_deg=55.0)
+                                else:
+                                    current_stroke = self._smooth_stroke(raw_stroke, scale)
                                 all_strokes.append(current_stroke)
                                 total_points += len(current_stroke)
                                 for pt_x_r, pt_y_r in current_stroke:
@@ -131,15 +159,16 @@ class StrokeEngine:
                                     if pt_y_r < y_min: y_min = pt_y_r
                                     if pt_y_r > y_max: y_max = pt_y_r
 
-                        # Advance cursor for character
-                        char_adv = (glyph["width"] * scale) + options.style.letter_spacing_mm
+                        # Advance cursor for character (tighter cursive kerning for flowing handwriting)
+                        eff_letter_gap = effective_letter_spacing(font_name, options.style.letter_spacing_mm)
+                        char_adv = (glyph["width"] * scale) + eff_letter_gap
                         x_cursor += char_adv
 
                 # Advance cursor for space between words
                 if w_idx < len(words) - 1:
                     space_adv = options.style.word_spacing_mm
                     if options.humanize.enabled:
-                        space_adv += random.gauss(0, options.humanize.spacing_jitter_mm)
+                        space_adv += rng.gauss(0, options.humanize.spacing_jitter_mm)
                     x_cursor += max(1.0, space_adv)
 
         # Handle empty strokes edge case
@@ -162,6 +191,7 @@ class StrokeEngine:
             stroke_count=len(all_strokes),
             point_count=total_points,
             layout=options.layout,
+            unsupported_glyphs=sorted(unsupported_glyphs),
         )
 
     def _render_cursive_word(
@@ -173,107 +203,145 @@ class StrokeEngine:
         tan_slant: float,
         options: RenderingOptions,
         wave_phase: float,
+        rng: Optional[random.Random] = None,
+        unsupported_glyphs: Optional[Set[str]] = None,
     ) -> Tuple[List[List[Tuple[float, float]]], float]:
         """
-        Renders a word using genuine connected cursive handwriting with Palmer/Spencerian ligatures.
-        Connects consecutive lowercase letters, applies pen lifts at high-waistline exits,
-        and renders delayed accents (crossbars and dots). Non-lowercase characters fall back cleanly.
+        Renders a word using genuine connected calligraphic cursive (Palmer / Spencerian):
+        - Smooth baseline-up joins between lowercase letters (a-z)
+        - Graceful high-waistline bridges after (b, o, v, w) without sharp drops
+        - Genuine cursive capitals (A-Z) with baseline exit joins where natural
+        - Calligraphic handwritten digits & punctuation, plus delayed dots & crossbars
         """
+        local_rng = rng if rng is not None else random.Random(options.humanize.random_seed)
+        miss_set = unsupported_glyphs if unsupported_glyphs is not None else set()
         cap_height_units = 20.0
         word_strokes: List[List[Tuple[float, float]]] = []
         active_stroke: List[Tuple[float, float]] = []
         delayed_accents: List[List[Tuple[float, float]]] = []
         prev_glyph = None
         cur_x = x_cursor
+        word_y_drift = local_rng.gauss(0, options.humanize.baseline_jitter_mm * 0.35) if options.humanize.enabled else 0.0
+        cursive_spacing = options.style.letter_spacing_mm * 0.20
 
-        for char in word:
+        def _to_mm(gx: float, gy: float, y_off: float, base_x: float) -> Tuple[float, float]:
+            dy = (gy - cap_height_units) * scale
+            py = y_base + dy + y_off
+            px = base_x + (gx * scale) - dy * tan_slant
+            return (round(px, 3), round(py, 3))
+
+        for c_idx, char in enumerate(word):
             norm_char = UNICODE_NORMALIZATION.get(char, char)
+
+            # Smooth continuous baseline wave so joined cursive strokes stay kink-free
+            if options.humanize.enabled:
+                char_y_offset = word_y_drift + math.sin(cur_x * 0.08 + wave_phase) * (options.humanize.baseline_jitter_mm * 0.55)
+            else:
+                char_y_offset = 0.0
+
             if norm_char in CURSIVE_LOWERCASE_GLYPHS:
                 glyph = CURSIVE_LOWERCASE_GLYPHS[norm_char]
-
-                # Baseline jitter per character
-                if options.humanize.enabled:
-                    char_wave = math.sin(cur_x * 0.05 + wave_phase) * (options.humanize.baseline_jitter_mm * 0.4)
-                    char_jitter = random.gauss(0, options.humanize.baseline_jitter_mm * 0.6)
-                    char_y_offset = char_wave + char_jitter
-                else:
-                    char_y_offset = 0.0
-
                 body_pts = glyph['strokes'][0]
-                pts_mm: List[Tuple[float, float]] = []
-                for gx, gy in body_pts:
-                    dy_from_baseline_mm = (gy - cap_height_units) * scale
-                    pt_y = y_base + dy_from_baseline_mm + char_y_offset
-                    dx_shear_mm = -(dy_from_baseline_mm) * tan_slant
-                    pt_x = cur_x + (gx * scale) + dx_shear_mm
-                    pts_mm.append((round(pt_x, 3), round(pt_y, 3)))
+                prev_exit = prev_glyph.get('exit_type', '') if (prev_glyph and active_stroke) else ''
 
-                # Connection rule evaluation
-                can_connect = False
-                if prev_glyph and active_stroke:
-                    p_exit = active_stroke[-1]
-                    p_entry = pts_mm[0]
-                    dx = p_entry[0] - p_exit[0]
-                    dy = p_entry[1] - p_exit[1]
-                    prev_exit = prev_glyph.get('exit_type', 'baseline')
-                    curr_entry = glyph.get('entry_type', 'baseline_up')
-                    # Connect if baseline exit meets baseline_up entry without backward flow
-                    if prev_exit == 'baseline' and curr_entry == 'baseline_up' and dx >= -0.01:
-                        if math.hypot(dx, dy) <= 8.0 * scale:
+                # High-waistline bridge connection after b, o, v, w
+                if prev_exit == 'high_waistline' and 'high_skip' in glyph:
+                    skip_n = int(glyph['high_skip'])
+                    bridged_local = list(body_pts[skip_n:])
+                    high_mid_local = glyph.get('high_mid')
+                    if high_mid_local is not None:
+                        p_mid = _to_mm(high_mid_local[0], high_mid_local[1], char_y_offset, cur_x)
+                        bridged_mm = [_to_mm(gx, gy, char_y_offset, cur_x) for gx, gy in bridged_local]
+                        if active_stroke and bridged_mm:
+                            # Soft intermediate blend from previous waistline exit into high bridge midpoint
+                            p_join = (
+                                round(0.55 * active_stroke[-1][0] + 0.45 * p_mid[0], 3),
+                                round(0.55 * active_stroke[-1][1] + 0.45 * p_mid[1], 3),
+                            )
+                            active_stroke.append(p_join)
+                            active_stroke.append(p_mid)
+                            active_stroke.extend(bridged_mm)
+                    else:
+                        bridged_mm = [_to_mm(gx, gy, char_y_offset, cur_x) for gx, gy in bridged_local]
+                        active_stroke.extend(bridged_mm)
+
+                else:
+                    pts_mm = [_to_mm(gx, gy, char_y_offset, cur_x) for gx, gy in body_pts]
+                    can_connect = False
+                    if prev_glyph and active_stroke and prev_exit == 'baseline' and glyph.get('entry_type') == 'baseline_up':
+                        dx = pts_mm[0][0] - active_stroke[-1][0]
+                        dy = pts_mm[0][1] - active_stroke[-1][1]
+                        if dx >= -0.6 * scale and math.hypot(dx, dy) <= 9.0 * scale:
                             can_connect = True
 
-                if can_connect:
-                    mid_pt = (
-                        round(0.5 * (active_stroke[-1][0] + pts_mm[0][0]), 3),
-                        round(0.5 * (active_stroke[-1][1] + pts_mm[0][1]), 3),
-                    )
-                    active_stroke.append(mid_pt)
-                    active_stroke.extend(pts_mm[1:])
-                else:
-                    if active_stroke:
-                        word_strokes.append(self._smooth_stroke(active_stroke, scale))
-                    active_stroke = list(pts_mm)
+                    if can_connect:
+                        mid_pt = (
+                            round(0.5 * (active_stroke[-1][0] + pts_mm[0][0]), 3),
+                            round(0.5 * (active_stroke[-1][1] + pts_mm[0][1]), 3),
+                        )
+                        if math.hypot(pts_mm[0][0] - active_stroke[-1][0], pts_mm[0][1] - active_stroke[-1][1]) > 0.15 * scale:
+                            active_stroke.append(mid_pt)
+                            active_stroke.extend(pts_mm)
+                        else:
+                            active_stroke.extend(pts_mm[1:])
+                    else:
+                        if active_stroke:
+                            word_strokes.append(self._smooth_stroke(active_stroke, scale))
+                        active_stroke = list(pts_mm)
 
                 prev_glyph = glyph
 
-                # Delayed accents (dots on i/j, crossbars on t/x)
                 if 'delayed' in glyph:
                     for acc in glyph['delayed']:
-                        acc_pts: List[Tuple[float, float]] = []
-                        for ax, ay in acc:
-                            dy = (ay - cap_height_units) * scale
-                            ay_mm = y_base + dy + char_y_offset
-                            ax_mm = cur_x + (ax * scale) - dy * tan_slant
-                            acc_pts.append((round(ax_mm, 3), round(ay_mm, 3)))
-                        delayed_accents.append(acc_pts)
+                        delayed_accents.append([_to_mm(ax, ay, char_y_offset, cur_x) for ax, ay in acc])
 
-                cur_x += (glyph['width'] * scale) + options.style.letter_spacing_mm
-            else:
-                # Fallback for uppercase, digits, punctuation within cursive mode
+                cur_x += (glyph['width'] * scale) + cursive_spacing
+
+            elif norm_char in CURSIVE_UPPERCASE_GLYPHS:
                 if active_stroke:
                     word_strokes.append(self._smooth_stroke(active_stroke, scale))
                     active_stroke = []
                 prev_glyph = None
 
-                fallback_dict = FONTS.get("hershey_script", FONTS["hershey_simplex"])
-                glyph = fallback_dict.get(norm_char)
-                if not glyph:
-                    if norm_char.isspace() or not norm_char.isprintable():
-                        cur_x += (fallback_dict.get(" ", {}).get("width", 10) * scale) + options.style.letter_spacing_mm
-                        continue
-                    glyph = fallback_dict.get("?", fallback_dict.get(" ", {'width': 10, 'strokes': []}))
+                up_glyph = CURSIVE_UPPERCASE_GLYPHS[norm_char]
+                st_list = up_glyph['strokes']
+                for idx, st in enumerate(st_list):
+                    pts_mm = [_to_mm(gx, gy, char_y_offset, cur_x) for gx, gy in st]
+                    if idx == len(st_list) - 1 and up_glyph.get('exit_type') == 'baseline':
+                        # Keep final baseline exit live to flow directly into next lowercase letter
+                        active_stroke = list(pts_mm)
+                        prev_glyph = up_glyph
+                    else:
+                        word_strokes.append(self._smooth_stroke(pts_mm, scale))
+
+                next_is_upper = (c_idx + 1 < len(word)) and word[c_idx + 1].isupper()
+                cap_gap = (options.style.letter_spacing_mm * 0.95) if next_is_upper else (cursive_spacing * 0.5)
+                cur_x += (up_glyph['width'] * scale) + cap_gap
+
+            else:
+                if active_stroke:
+                    word_strokes.append(self._smooth_stroke(active_stroke, scale))
+                    active_stroke = []
+                prev_glyph = None
+
+                if norm_char in CURSIVE_DIGITS_AND_PUNCT:
+                    glyph = CURSIVE_DIGITS_AND_PUNCT[norm_char]
+                else:
+                    fallback_dict = FONTS.get("hershey_script", FONTS["hershey_simplex"])
+                    glyph = fallback_dict.get(norm_char)
+                    if not glyph:
+                        if norm_char.isspace() or not norm_char.isprintable():
+                            cur_x += (fallback_dict.get(" ", {}).get("width", 10) * scale) + options.style.letter_spacing_mm
+                            continue
+                        glyph = self._resolve_missing_glyph(norm_char, fallback_dict, miss_set)
 
                 if glyph.get("strokes"):
+                    step_jitter = local_rng.gauss(0, options.humanize.baseline_jitter_mm * 0.35) if options.humanize.enabled else 0.0
                     for st in glyph["strokes"]:
-                        raw_st: List[Tuple[float, float]] = []
-                        for gx, gy in st:
-                            dy = (gy - cap_height_units) * scale
-                            pt_y = y_base + dy
-                            pt_x = cur_x + (gx * scale) - dy * tan_slant
-                            raw_st.append((round(pt_x, 3), round(pt_y, 3)))
+                        raw_st = [_to_mm(gx, gy, char_y_offset + step_jitter, cur_x) for gx, gy in st]
                         if raw_st:
                             word_strokes.append(self._smooth_stroke(raw_st, scale))
-                cur_x += (glyph.get("width", 10) * scale) + options.style.letter_spacing_mm
+                cur_x += (glyph.get("width", 10) * scale) + (options.style.letter_spacing_mm * 0.55)
 
         if active_stroke:
             word_strokes.append(self._smooth_stroke(active_stroke, scale))

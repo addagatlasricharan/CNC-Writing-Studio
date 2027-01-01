@@ -370,6 +370,27 @@ class GCodeService:
         if not raw_strokes:
             errors.append("Cannot generate G-code: No strokes provided in input.")
 
+        # Validate safe park coordinates against machine bed limits
+        if machine.safe_park_x < 0.0 or machine.safe_park_x > machine.work_area_x_max:
+            errors.append(
+                f"safe_park_x ({machine.safe_park_x:.2f}mm) exceeds physical work area [0.0, {machine.work_area_x_max:.2f}mm]."
+            )
+        if machine.safe_park_y < 0.0 or machine.safe_park_y > machine.work_area_y_max:
+            errors.append(
+                f"safe_park_y ({machine.safe_park_y:.2f}mm) exceeds physical work area [0.0, {machine.work_area_y_max:.2f}mm]."
+            )
+
+        # Validate single-line servo/spindle commands to prevent G-code injection
+        if machine.pen_mechanism != "z_axis":
+            import re as _re
+            safe_pen_cmd_re = _re.compile(r"^(?:M\d{1,3}|S\d+(?:\.\d+)?)(?:\s+[SP]\d+(?:\.\d+)?)*$", _re.IGNORECASE)
+            for label, cmd in (("pen_up_command", machine.pen_up_command), ("pen_down_command", machine.pen_down_command)):
+                cleaned = (cmd or "").strip()
+                if not cleaned or any(ch in cleaned for ch in ("\n", "\r", ";", "(", ")")) or not safe_pen_cmd_re.fullmatch(cleaned):
+                    errors.append(
+                        f"Invalid {label}: must be a single safe M/S command (e.g. 'M5', 'M3 S1000')."
+                    )
+
         # Determine Y-flip reference height when origin_corner == "bottom_left"
         flip_ref_y = machine.work_area_y_max
         if machine.origin_corner == "bottom_left" and raw_strokes:

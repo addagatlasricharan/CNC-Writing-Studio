@@ -1,7 +1,7 @@
 import re
 import logging
 from pathlib import Path
-from typing import List, Dict, Any, Union, Optional, Set
+from typing import List, Dict, Any, Union, Optional, Set, Tuple
 import numpy as np
 import cv2
 
@@ -71,17 +71,56 @@ class OcrService:
         return cls.get_engine() is not None
 
     @classmethod
-    def preprocess_image(cls, img: np.ndarray) -> np.ndarray:
+    def load_image_bgr(cls, img_input: Union[str, Path, np.ndarray]) -> Optional[np.ndarray]:
         """
-        Preprocesses image for OCR:
-        - Detects and corrects document skew up to +/- 20 degrees
-        - Applies CLAHE contrast enhancement for faint or uneven lighting
-        - Retains crisp text edges
+        Loads an image into 3-channel BGR, honoring EXIF orientation for files
+        and compositing transparent RGBA/LA PNGs onto a clean white background.
+        """
+        if isinstance(img_input, np.ndarray):
+            if img_input.size == 0:
+                return None
+            if img_input.ndim == 2:
+                return cv2.cvtColor(img_input, cv2.COLOR_GRAY2BGR)
+            if img_input.shape[2] == 4:
+                alpha = img_input[:, :, 3:4].astype(np.float32) / 255.0
+                bgr = img_input[:, :, :3].astype(np.float32)
+                white = np.full_like(bgr, 255.0)
+                return np.clip(bgr * alpha + white * (1.0 - alpha), 0, 255).astype(np.uint8)
+            return img_input.copy()
+
+        path_str = str(img_input)
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(path_str) as pil_img:
+                pil_img = ImageOps.exif_transpose(pil_img)
+                if pil_img.mode in ("RGBA", "LA") or (pil_img.mode == "P" and "transparency" in pil_img.info):
+                    rgba = pil_img.convert("RGBA")
+                    bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+                    rgb = Image.alpha_composite(bg, rgba).convert("RGB")
+                else:
+                    rgb = pil_img.convert("RGB")
+                arr = np.array(rgb)
+                return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+        except Exception:
+            raw = cv2.imread(path_str, cv2.IMREAD_UNCHANGED)
+            if raw is None:
+                return None
+            return cls.load_image_bgr(raw)
+
+    @classmethod
+    def preprocess_image_with_meta(cls, img: np.ndarray) -> Tuple[np.ndarray, float]:
+        """
+        Preprocesses image for OCR and returns (preprocessed_img, applied_skew_deg).
+        Callers that also run graphic segmentation should reuse the returned image
+        so OCR and diagram bounding boxes share the exact same coordinate frame.
         """
         if img is None or img.size == 0:
-            return img
+            return img, 0.0
 
-        processed = img.copy()
+        processed = cls.load_image_bgr(img)
+        if processed is None:
+            return img, 0.0
+        applied_angle = 0.0
 
         # 1. Skew detection and correction
         try:
@@ -105,6 +144,7 @@ class OcrService:
                         processed, M, (w, h), flags=cv2.INTER_CUBIC,
                         borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255)
                     )
+                    applied_angle = float(angle)
         except Exception as e:
             logger.debug(f"Skew correction skipped: {e}")
 
@@ -123,6 +163,18 @@ class OcrService:
         except Exception as e:
             logger.debug(f"Contrast enhancement skipped: {e}")
 
+        return processed, applied_angle
+
+    @classmethod
+    def preprocess_image(cls, img: np.ndarray) -> np.ndarray:
+        """
+        Preprocesses image for OCR:
+        - Normalizes alpha transparency onto white
+        - Detects and corrects document skew up to +/- 20 degrees
+        - Applies CLAHE contrast enhancement for faint or uneven lighting
+        - Retains crisp text edges
+        """
+        processed, _ = cls.preprocess_image_with_meta(img)
         return processed
 
     @classmethod
@@ -192,22 +244,40 @@ class OcrService:
         if "\n" in text:
             return "\n".join(cls.restore_word_spaces(line, img_crop) for line in text.split("\n"))
 
-        # 0. Ensure standard space after punctuation (commas, semicolons) between words
-        res = re.sub(r'([a-zA-Z0-9]),([a-zA-Z0-9])', r'\1, \2', text)
-        res = re.sub(r'([a-zA-Z0-9]);([a-zA-Z0-9])', r'\1; \2', res)
+        # Protect URLs, emails, paths, and numeric tokens with commas (e.g. 1,000,000)
+        protected: List[str] = []
 
-        # 1. CamelCase & acronym boundaries
-        res = re.sub(r'([a-z])([A-Z])', r'\1 \2', res)
-        res = re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', res)
+        def _protect(m: re.Match) -> str:
+            idx = len(protected)
+            protected.append(m.group(0))
+            return f"\x00P{idx}\x00"
 
-        # 2. Number and unit separation
-        res = re.sub(r'(\d+)\s*([a-zA-Z]{1,3}\b)', r'\1 \2', res)
+        res = re.sub(r'https?://\S+|www\.\S+|\S+@\S+\.\S+', _protect, text)
 
-        # 3. Token-level compound word segmentation
+        # 0. Ensure space after comma/semicolon between words, never splitting numeric thousands like 1,000,000
+        res = re.sub(r'([a-zA-Z0-9]),(?=[a-zA-Z])', r'\1, ', res)
+        res = re.sub(r'([a-zA-Z]),(?=[0-9])', r'\1, ', res)
+        res = re.sub(r'([a-zA-Z0-9]);(?=[a-zA-Z0-9])', r'\1; ', res)
+
+        # 1. CamelCase & acronym boundaries (avoid breaking identifiers like ModelA1 or Q3Report)
+        res = re.sub(r'([a-z]{2,})([A-Z][a-z])', r'\1 \2', res)
+        res = re.sub(r'([A-Z]{2,})([A-Z][a-z])', r'\1 \2', res)
+
+        # 2. Number + explicit SI/time measurement units only (preserve 3D, 24V, 16px, 2nd, 100Hz, A1c)
+        res = re.sub(
+            r'(\d+(?:\.\d+)?)\s*(mm|cm|km|kg|mg|ms|min|sec|hr|rpm)\b',
+            r'\1 \2',
+            res,
+        )
+
+        # 3. Token-level compound word segmentation (skip protected placeholders & tokens containing digits)
         tokens = res.split()
         restored_tokens = []
 
         for token in tokens:
+            if "\x00P" in token:
+                restored_tokens.append(token)
+                continue
             m = re.match(r'^([^a-zA-Z]*)([a-zA-Z]+)([^a-zA-Z]*)$', token)
             if m:
                 prefix, word_part, suffix = m.groups()
@@ -224,6 +294,8 @@ class OcrService:
                 restored_tokens.append(token)
 
         final_text = " ".join(restored_tokens)
+        for idx, orig in enumerate(protected):
+            final_text = final_text.replace(f"\x00P{idx}\x00", orig)
 
         # 4. Optional image gap validation
         if img_crop is not None and img_crop.size > 0 and len(final_text) > 4:
@@ -259,10 +331,44 @@ class OcrService:
         "\uf0df": "▼ ",  # Wingdings down triangle
         "\uf0e0": "✉ ",  # Wingdings mail
         "\uf020": " ",   # PUA space
+        "\uf028": "(",   # Symbol open paren
+        "\uf029": ")",   # Symbol close paren
+        "\uf02a": "*",   # Symbol asterisk
+        "\uf02c": ",",   # Symbol comma
+        "\uf02e": ".",   # Symbol period
+        "\uf02f": "/",   # Symbol slash
+        "\uf03c": "<",   # Symbol less than
+        "\uf03e": ">",   # Symbol greater than
+        "\uf05b": "[",   # Symbol left bracket
+        "\uf05d": "]",   # Symbol right bracket
+        "\uf07b": "{",   # Symbol left brace
+        "\uf07d": "}",   # Symbol right brace
         "\uf03d": "=",   # Symbol equal
+        "\uf0a3": "≤",
+        "\uf0ab": "↔",
+        "\uf0ac": "←",
+        "\uf0ae": "→",
+        "\uf0b3": "≥",
+        "\uf0b4": "×",
+        "\uf0b8": "÷",
+        "\uf0b9": "≠",
+        "\uf0bb": "≈",
+        "\uf0c6": "∅",
+        "\uf0c7": "∩",
+        "\uf0c8": "∪",
+        "\uf0cc": "⊂",
+        "\uf0cd": "⊆",
+        "\uf0ce": "∈",
+        "\uf0cf": "∉",
+        "\uf0db": "⇔",
+        "\uf0e6": "(",
+        "\uf0e7": "|",
         "\uf0e9": "[",
         "\uf0ea": "|",
         "\uf0eb": "[",
+        "\uf0f6": ")",
+        "\uf0f7": "|",
+        "\uf0f8": ")",
         "\uf0f9": "]",
         "\uf0fa": "|",
         "\uf0fb": "]",
@@ -277,14 +383,93 @@ class OcrService:
         "\u25ab": "▫ ",
     }
 
+    # Font-aware PUA mapping specifically for spans rendered in Adobe/Windows "Symbol" font
+    SYMBOL_FONT_PUA_MAP = {
+        "\uf020": " ",
+        "\uf021": "!",
+        "\uf028": "(",
+        "\uf029": ")",
+        "\uf02b": "+",
+        "\uf02c": ",",
+        "\uf02d": "-",
+        "\uf02e": ".",
+        "\uf02f": "/",
+        "\uf03a": ":",
+        "\uf03b": ";",
+        "\uf03c": "<",
+        "\uf03d": "=",
+        "\uf03e": ">",
+        "\uf05b": "[",
+        "\uf05d": "]",
+        "\uf061": "α",
+        "\uf062": "β",
+        "\uf064": "δ",
+        "\uf067": "γ",
+        "\uf06c": "λ",
+        "\uf06d": "μ",
+        "\uf070": "π",
+        "\uf071": "θ",
+        "\uf073": "σ",
+        "\uf077": "ω",
+        "\uf07b": "{",
+        "\uf07c": "|",
+        "\uf07d": "}",
+        "\uf0a3": "≤",
+        "\uf0a5": "∞",
+        "\uf0ab": "↔",
+        "\uf0ac": "←",
+        "\uf0ae": "→",
+        "\uf0b0": "°",
+        "\uf0b1": "±",
+        "\uf0b3": "≥",
+        "\uf0b4": "×",
+        "\uf0b6": "∂",
+        "\uf0b7": "•",
+        "\uf0b8": "÷",
+        "\uf0b9": "≠",
+        "\uf0bb": "≈",
+        "\uf0c6": "∅",
+        "\uf0c7": "∩",
+        "\uf0c8": "∪",
+        "\uf0cc": "⊂",
+        "\uf0cd": "⊆",
+        "\uf0ce": "∈",
+        "\uf0cf": "∉",
+        "\uf0d1": "∇",
+        "\uf0d6": "√",
+        "\uf0d7": "×",
+        "\uf0db": "⇔",
+        "\uf0de": "⇒",
+        "\uf0e5": "∑",
+        "\uf0e6": "(",
+        "\uf0e7": "|",
+        "\uf0e8": "(",
+        "\uf0e9": "[",
+        "\uf0ea": "|",
+        "\uf0eb": "[",
+        "\uf0f2": "∫",
+        "\uf0f6": ")",
+        "\uf0f7": "|",
+        "\uf0f8": ")",
+        "\uf0f9": "]",
+        "\uf0fa": "|",
+        "\uf0fb": "]",
+    }
+
     @classmethod
-    def normalize_pua_and_symbols(cls, text: str) -> str:
+    def normalize_pua_and_symbols(cls, text: str, font_name: str = "") -> str:
         """
         Normalizes private-use area (PUA) bullet/symbol codes and math symbols.
+        When ``font_name`` identifies a Symbol font, uses Symbol-specific PUA
+        mappings before falling back to Wingdings/general PUA defaults.
         """
         if not text:
             return text
         res = text
+        if font_name and "symbol" in font_name.lower():
+            for pua_char, repl in cls.SYMBOL_FONT_PUA_MAP.items():
+                if pua_char in res:
+                    res = res.replace(pua_char, repl)
         for pua_char, repl in cls.PUA_SYMBOL_MAP.items():
             if pua_char in res:
                 res = res.replace(pua_char, repl)
@@ -299,19 +484,19 @@ class OcrService:
             return text
 
         if "\n" in text:
-            return "\n".join(cls.restore_word_spaces(line) for line in text.split("\n"))
+            return "\n".join(cls.normalize_text(line) for line in text.split("\n"))
 
         res = cls.normalize_pua_and_symbols(text)
 
+        # Convert spaced ASCII operators only (preserve code expressions like ptr->val, a!=b, Wait...)
         replacements = [
             ("+/-", "±"),
             ("+ -", "±"),
-            ("<=", "≤"),
-            (">=", "≥"),
-            ("->", "→"),
-            ("<-", "←"),
-            ("!=", "≠"),
-            ("...", "…"),
+            (" <= ", " ≤ "),
+            (" >= ", " ≥ "),
+            (" -> ", " → "),
+            (" <- ", " ← "),
+            (" != ", " ≠ "),
             ("''", '"'),
             ("``", '"'),
         ]
@@ -322,12 +507,18 @@ class OcrService:
         res = re.sub(r'\b[Oo]c\s*[Rr]\b', 'OCR', res)
         res = re.sub(r'\b[Oo]\s+[Cc]\s+[Rr]\b', 'OCR', res)
         res = re.sub(r'(?<=\d)[oO](?=\d)', '0', res)
-        res = re.sub(r'\s+[I1l\|]\s+(?=[A-Z])', ' | ', res)
+        # Only convert OCR-confused I/l/| to pipe separator when followed by a labeled field ("Key:")
+        # so prose like "Option 1 A", "Room I B", "Grade 1 Math", "See Section l" stays intact.
+        res = re.sub(r'\s+[Il\|]\s+(?=[A-Z][a-zA-Z]*\s*:)', ' | ', res)
 
         return res
 
     @classmethod
-    def extract_text(cls, img_input: Union[str, Path, np.ndarray]) -> List[Dict[str, Any]]:
+    def extract_text(
+        cls,
+        img_input: Union[str, Path, np.ndarray],
+        skip_preprocess: bool = False,
+    ) -> List[Dict[str, Any]]:
         """
         Extracts recognized text lines along with confidence scores and bounding boxes.
         Returns list of dicts:
@@ -344,20 +535,36 @@ class OcrService:
             return []
 
         try:
-            if isinstance(img_input, (str, Path)):
-                img_path = Path(img_input)
-                raw_img = cv2.imread(str(img_path))
-                if raw_img is None:
-                    return []
-                preprocessed = cls.preprocess_image(raw_img)
-                results, _ = engine(preprocessed)
-            else:
-                preprocessed = cls.preprocess_image(img_input)
-                results, _ = engine(preprocessed)
+            raw_img = cls.load_image_bgr(img_input)
+            if raw_img is None or raw_img.size == 0:
+                return []
+            preprocessed = raw_img if skip_preprocess else cls.preprocess_image(raw_img)
+
+            # Auto-pad thin/small strips so RapidOCR's detector doesn't return empty results
+            ph, pw = preprocessed.shape[:2]
+            pad_top = pad_bot = pad_left = pad_right = 0
+            if ph < 140:
+                need = 160 - ph
+                pad_top = need // 2
+                pad_bot = need - pad_top
+            if pw < 140:
+                need = 160 - pw
+                pad_left = need // 2
+                pad_right = need - pad_left
+            ocr_img = (
+                cv2.copyMakeBorder(
+                    preprocessed, pad_top, pad_bot, pad_left, pad_right,
+                    cv2.BORDER_CONSTANT, value=(255, 255, 255),
+                )
+                if (pad_top or pad_bot or pad_left or pad_right)
+                else preprocessed
+            )
+            results, _ = engine(ocr_img)
 
             if not results:
                 return []
 
+            ih, iw = preprocessed.shape[:2]
             items: List[Dict[str, Any]] = []
             for item in results:
                 # item structure: [polygon_points, text, confidence_str]
@@ -371,16 +578,15 @@ class OcrService:
                 if not text:
                     continue
 
-                xs = [pt[0] for pt in poly]
-                ys = [pt[1] for pt in poly]
-                x0 = round(float(min(xs)), 1)
-                y0 = round(float(min(ys)), 1)
-                x1 = round(float(max(xs)), 1)
-                y1 = round(float(max(ys)), 1)
+                xs = [pt[0] - pad_left for pt in poly]
+                ys = [pt[1] - pad_top for pt in poly]
+                x0 = round(max(0.0, float(min(xs))), 1)
+                y0 = round(max(0.0, float(min(ys))), 1)
+                x1 = round(min(float(iw), float(max(xs))), 1)
+                y1 = round(min(float(ih), float(max(ys))), 1)
 
                 crop = None
                 if preprocessed is not None and preprocessed.size > 0:
-                    ih, iw = preprocessed.shape[:2]
                     cy0, cy1 = max(0, int(y0)), min(ih, int(y1))
                     cx0, cx1 = max(0, int(x0)), min(iw, int(x1))
                     if cy1 > cy0 and cx1 > cx0:

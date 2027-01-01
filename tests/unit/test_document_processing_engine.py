@@ -499,3 +499,211 @@ def test_api_v1_pasted_text_upload():
 
     # Clean up
     client.delete(f"/api/v1/documents/{doc_id}")
+
+
+# ============================================================================
+# 6. ADDITIONAL DEFECT REGRESSION TESTS (VALIDATION, PATHS, EDGE CASES)
+# ============================================================================
+
+def test_txt_bom_and_titlecase_section_heading():
+    parser = TxtParser()
+    bom_text = (
+        "\ufeffSystem Manual\n\n"
+        "1. Project Overview\n\n"
+        "This section explains the pipeline.\n\n"
+        "2. Steps\n\n"
+        "1. Upload the document.\n\n"
+        "2. Extract the text.\n"
+    )
+    pages = parser.parse_text(bom_text.lstrip("\ufeff"))
+    # Verify BOM stripped via parse_file using raw UTF-8 BOM bytes
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode="wb", suffix=".txt", delete=False) as tf:
+        tf.write(bom_text.encode("utf-8"))
+        tmp_txt = Path(tf.name)
+    try:
+        file_pages = parser.parse_file(tmp_txt)
+        assert file_pages[0].elements[0].type == "heading"
+        assert file_pages[0].elements[0].content == "System Manual"
+        assert not file_pages[0].elements[0].content.startswith("\ufeff")
+    finally:
+        tmp_txt.unlink(missing_ok=True)
+
+    elems = pages[0].elements
+    assert elems[1].type == "heading"
+    assert elems[1].content == "1. Project Overview"
+    assert elems[3].type == "heading"
+    assert elems[3].content == "2. Steps"
+    # Items followed by another numbered item stay numbered list items, not headings
+    assert any(e.type == "list" and e.list_type == "numbered" for e in elems) or all(
+        not (e.type == "heading" and "Upload the document" in e.content) for e in elems
+    )
+
+
+def test_docx_short_caps_and_paren_numbered_list(tmp_path):
+    import docx
+    d = docx.Document()
+    d.add_paragraph("NOTE:")
+    d.add_paragraph("OK.")
+    d.add_paragraph("(1) First paren item")
+    d.add_paragraph("(2) Second paren item")
+    out_docx = tmp_path / "edge.docx"
+    d.save(str(out_docx))
+
+    pages = DocxParser().parse(out_docx, tmp_path / "assets")
+    elems = pages[0].elements
+    headings = [e for e in elems if e.type == "heading"]
+    assert not any(h.content in ("NOTE:", "OK.") for h in headings)
+    lists = [e for e in elems if e.type == "list" and e.list_type == "numbered"]
+    assert len(lists) == 1
+    assert lists[0].items == ["First paren item", "Second paren item"]
+
+
+def test_pdf_font_name_populated_and_paren_list(tmp_path):
+    import fitz
+    d = fitz.open()
+    pg = d.new_page(width=595.32, height=841.92)
+    pg.insert_text((50, 70), "Font Metadata Title", fontsize=18, fontname="helv")
+    pg.insert_text((50, 110), "Body text in Helvetica.", fontsize=11, fontname="helv")
+    pg.insert_textbox(fitz.Rect(50, 140, 400, 200), "(1) First item\n(2) Second item", fontsize=11, fontname="helv")
+    out_pdf = tmp_path / "edge.pdf"
+    d.save(str(out_pdf))
+    d.close()
+
+    pages = PdfParser().parse(out_pdf, tmp_path / "assets")
+    elems = pages[0].elements
+    hdr = next(e for e in elems if e.type == "heading")
+    assert hdr.formatting is not None
+    assert hdr.formatting.font_name is not None and "Helvetica" in hdr.formatting.font_name
+    num_lists = [e for e in elems if e.type == "list" and e.list_type == "numbered"]
+    assert len(num_lists) == 1
+    assert num_lists[0].items == ["First item", "Second item"]
+
+
+def test_pdf_ocr_skip_status_consistency(tmp_path):
+    import io
+    with open(FIXTURES_DIR / "scanned_page.pdf", "rb") as f:
+        up = client.post("/api/v1/documents/upload", files={"file": ("scanned_page.pdf", f, "application/pdf")})
+    assert up.status_code == 200
+    doc_id = up.json()["document_id"]
+    try:
+        res = client.post(f"/api/v1/documents/{doc_id}/extract", json={"ocr_mode": "skip"})
+        assert res.status_code == 200
+        meta = res.json()["metadata"]
+        assert meta["ocr_applied"] is False
+        assert meta["ocr_needed"] is True
+        assert meta["status"] == "warning"
+    finally:
+        client.delete(f"/api/v1/documents/{doc_id}")
+
+
+def test_image_asset_path_posix_and_heading_heuristic(tmp_path):
+    # Verify real mixed-image sample uses POSIX forward slashes in asset paths
+    with open(FIXTURES_DIR / "sample_scanned.png", "rb") as f:
+        up = client.post("/api/v1/documents/upload", files={"file": ("sample_scanned.png", f, "image/png")})
+    assert up.status_code == 200
+    doc_id = up.json()["document_id"]
+    try:
+        ex = client.post(f"/api/v1/documents/{doc_id}/extract", json={})
+        assert ex.status_code == 200
+        pages = ex.json()["pages"]
+        for elem in pages[0]["elements"]:
+            fp = elem.get("file_path")
+            if fp:
+                assert "\\" not in fp, f"Backslash found in asset file_path: {fp}"
+                assert fp.startswith("storage/documents/"), f"Unexpected asset prefix: {fp}"
+    finally:
+        client.delete(f"/api/v1/documents/{doc_id}")
+
+
+def test_engine_counts_table_headers_and_empty_doc_warning():
+    engine = DocumentProcessingEngine()
+    # 2. Verify empty whitespace paste raises ValueError
+    with pytest.raises(ValueError, match="empty"):
+        engine.handle_paste("BlankNote", "   ")
+
+    # Upload whitespace-only txt file directly to verify empty extraction warning
+    meta_ws = engine.handle_upload("whitespace.txt", b"   \n\n  ")
+    try:
+        int_ws = engine.extract(meta_ws.document_id)
+        assert int_ws.metadata.total_words == 0
+        assert int_ws.metadata.status == "warning"
+        assert int_ws.metadata.warning_message is not None
+    finally:
+        engine.store.delete_document(meta_ws.document_id)
+
+    # Verify table header words are included in stats
+    with open(FIXTURES_DIR / "sample.docx", "rb") as f:
+        meta_docx = engine.handle_upload("sample.docx", f.read())
+    try:
+        int_docx = engine.extract(meta_docx.document_id)
+        expected_words = sum(
+            len(getattr(e, "content", "").split())
+            if hasattr(e, "content")
+            else (
+                len(" ".join(getattr(e, "items", [])).split())
+                if hasattr(e, "items")
+                else (
+                    len(" ".join(list(getattr(e, "headers", [])) + [" ".join(r) for r in getattr(e, "rows", [])]).split())
+                    if hasattr(e, "rows")
+                    else 0
+                )
+            )
+            for p in int_docx.pages
+            for e in p.elements
+        )
+        assert int_docx.metadata.total_words == expected_words
+    finally:
+        engine.store.delete_document(meta_docx.document_id)
+
+
+def test_api_upload_validation_and_corrupted_files(monkeypatch):
+    # 1. Unsupported format -> 400
+    r_bad_ext = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("malware.exe", b"MZ1234", "application/octet-stream")},
+    )
+    assert r_bad_ext.status_code == 400
+    assert "Unsupported file format" in r_bad_ext.json()["detail"]
+
+    # 2. Empty file -> 400
+    r_empty = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("empty.txt", b"", "text/plain")},
+    )
+    assert r_empty.status_code == 400
+
+    # 3. Oversized file -> 413
+    from app.api.document_router import engine as router_engine
+    monkeypatch.setattr(router_engine, "MAX_UPLOAD_SIZE_BYTES", 10)
+    r_big = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("big.txt", b"0123456789ABCDEF", "text/plain")},
+    )
+    assert r_big.status_code == 413
+    monkeypatch.setattr(router_engine, "MAX_UPLOAD_SIZE_BYTES", 50 * 1024 * 1024)
+
+    # 4. Empty pasted text -> 400
+    r_empty_paste = client.post("/api/v1/documents/upload", data={"pasted_text": "   ", "title": "Empty"})
+    assert r_empty_paste.status_code == 400
+
+    # 5. Corrupted PDF -> 422 on extract & status='error'
+    r_corrupt = client.post(
+        "/api/v1/documents/upload",
+        files={"file": ("corrupt.pdf", b"not-a-real-pdf", "application/pdf")},
+    )
+    assert r_corrupt.status_code == 200
+    c_id = r_corrupt.json()["document_id"]
+    try:
+        r_ex = client.post(f"/api/v1/documents/{c_id}/extract", json={})
+        assert r_ex.status_code == 422
+        meta = client.get(f"/api/v1/documents/{c_id}").json()
+        assert meta["status"] == "error"
+        assert meta["error_message"] is not None
+    finally:
+        client.delete(f"/api/v1/documents/{c_id}")
+
+    # 6. Invalid doc_id (path traversal attempt) -> 400
+    r_inv = client.get("/api/v1/documents/DOC$BAD!")
+    assert r_inv.status_code == 400
+

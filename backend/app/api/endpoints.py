@@ -62,6 +62,30 @@ class VectorizeImageResponse(BaseModel):
     result: VectorizationResult
     rendered_strokes: RenderedStrokes
 
+import re
+from pathlib import Path
+from app.core.config import STORAGE_DIR, WORKSPACE_DIR
+
+_SHARED_DOC_ENGINE = DocumentProcessingEngine()
+_ALLOWED_IMAGE_ROOTS = (
+    STORAGE_DIR.resolve(),
+    (WORKSPACE_DIR / "backend" / "app" / "assets").resolve(),
+    (WORKSPACE_DIR / "tests" / "unit" / "fixtures").resolve(),
+)
+_MAX_RASTER_DIM_MM = 1000.0
+_MAX_RASTER_PIXELS = 80_000_000  # ~240 MB RGB cap
+
+def _resolve_allowed_image_path(raw_path: str) -> Path:
+    candidate = Path(raw_path).expanduser().resolve()
+    if not any(candidate.is_relative_to(root) for root in _ALLOWED_IMAGE_ROOTS):
+        raise HTTPException(
+            status_code=403,
+            detail="image_path is restricted to approved storage/asset directories; use image_base64 for external files.",
+        )
+    if not candidate.exists() or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Image file not found.")
+    return candidate
+
 @router.post("/pipeline/vectorize-image", response_model=VectorizeImageResponse)
 def vectorize_image(
     request: VectorizeImageRequest,
@@ -77,7 +101,8 @@ def vectorize_image(
             img_bytes = base64.b64decode(raw_b64)
             result = vectorizer.vectorize(img_bytes, config=cfg)
         elif request.image_path:
-            result = vectorizer.vectorize(request.image_path, config=cfg)
+            safe_path = _resolve_allowed_image_path(request.image_path)
+            result = vectorizer.vectorize(safe_path, config=cfg)
         else:
             raise HTTPException(
                 status_code=400,
@@ -134,8 +159,13 @@ def export_raster_png(
     try:
         from PIL import Image, ImageDraw
         layout = request.strokes.layout
-        width = layout.page_width_mm
-        height = layout.page_height_mm
+        width = float(layout.page_width_mm)
+        height = float(layout.page_height_mm)
+        if width <= 0 or height <= 0 or width > _MAX_RASTER_DIM_MM or height > _MAX_RASTER_DIM_MM:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Page dimensions must be between 0 and {_MAX_RASTER_DIM_MM:.0f} mm for raster export.",
+            )
         dpi = int(request.dpi)
         if dpi not in (300, 600, 800):
             dpi = 600
@@ -143,6 +173,11 @@ def export_raster_png(
         scale = dpi / 25.4
         px_w = max(10, int(round(width * scale)))
         px_h = max(10, int(round(height * scale)))
+        if (px_w * px_h) > _MAX_RASTER_PIXELS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Requested raster ({px_w}x{px_h} px) exceeds safe memory cap ({_MAX_RASTER_PIXELS:,} pixels). Reduce DPI or page size.",
+            )
 
         img = Image.new("RGB", (px_w, px_h), (255, 255, 255))
         draw = ImageDraw.Draw(img)
@@ -239,11 +274,13 @@ def convert_document_to_plotter(
                     status_code=400,
                     detail="Either document_id or intermediate_document must be provided.",
                 )
-            doc_engine = DocumentProcessingEngine()
-            int_doc = doc_engine.store.get_intermediate(request.document_id)
-            if not int_doc:
-                # Attempt to extract if metadata exists
-                int_doc = doc_engine.extract(request.document_id)
+            doc_engine = _SHARED_DOC_ENGINE
+            try:
+                int_doc = doc_engine.store.get_intermediate(request.document_id)
+                if not int_doc:
+                    int_doc = doc_engine.extract(request.document_id)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
 
         opts = request.options or DocumentToPlotterOptions()
         opts.page_number = request.page_number
@@ -314,17 +351,12 @@ async def stream_gcode_job(
     request: StreamJobRequest,
     manager: PipelineManager = Depends(get_manager),
 ):
-    import re
     # Strip RS-274NGC (...) and ;... comments so only pure executable commands reach FluidNC
     lines = []
     for raw_line in request.gcode.splitlines():
         clean = re.sub(r"\([^)]*\)", "", raw_line).split(";")[0].strip()
         if clean:
             lines.append(clean)
-    sent_count = 0
-    for line in lines:
-        res = await manager.fluidnc_client.send_command(line)
-        if res.get("status") != "ok":
-            return {"status": "aborted", "lines_sent": sent_count, "error": res}
-        sent_count += 1
-    return {"status": "completed", "lines_sent": sent_count, "is_mock": manager.fluidnc_settings.use_mock}
+    if not lines:
+        raise HTTPException(status_code=400, detail="No executable G-code lines found in request.")
+    return await manager.fluidnc_client.stream_gcode_lines(lines)

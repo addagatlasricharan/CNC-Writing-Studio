@@ -1,5 +1,12 @@
 import os
+import cv2
 from fastapi import FastAPI, Request
+
+# Cap OpenCV worker threads so concurrent requests never thrash the CPU/GIL
+try:
+    cv2.setNumThreads(min(4, os.cpu_count() or 4))
+except Exception:
+    pass
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -15,17 +22,31 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Enable CORS (configure CORS_ORIGINS comma-separated in production, defaults to "*")
-_cors_env = os.getenv("CORS_ORIGINS", "*").strip()
-_allowed_origins = [o.strip() for o in _cors_env.split(",") if o.strip()] or ["*"]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_allowed_origins,
-    allow_credentials=_allowed_origins != ["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+# Enable CORS restricted to local/LAN origins by default (configure CORS_ORIGINS comma-separated to override)
+_cors_env = os.getenv("CORS_ORIGINS", "").strip()
+_allowed_origins = [o.strip() for o in _cors_env.split(",") if o.strip()]
+_lan_origin_regex = (
+    r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$"
 )
+
+if _allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_allowed_origins,
+        allow_credentials="*" not in _allowed_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=_lan_origin_regex,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next):

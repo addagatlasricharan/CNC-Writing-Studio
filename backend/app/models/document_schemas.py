@@ -21,6 +21,27 @@ class TextRun(BaseModel):
     text: str
     formatting: Optional[TextFormatting] = None
 
+class PositionedSpan(BaseModel):
+    text: str
+    x0_pt: float
+    y0_pt: float
+    x1_pt: float
+    y1_pt: float
+    baseline_pt: float
+    font_size_pt: float = 11.0
+    bold: bool = False
+    italic: bool = False
+
+
+class PositionedLine(BaseModel):
+    text: str
+    bbox: List[float]
+    baseline_pt: Optional[float] = None
+    font_size_pt: Optional[float] = None
+    bold: bool = False
+    spans: Optional[List[PositionedSpan]] = None
+
+
 class HeadingElement(BaseModel):
     type: Literal["heading"] = "heading"
     content: str
@@ -28,6 +49,7 @@ class HeadingElement(BaseModel):
     formatting: Optional[TextFormatting] = None
     runs: Optional[List[TextRun]] = None
     bbox: Optional[List[float]] = None  # [x0, y0, x1, y1] in mm or pt
+    positioned_lines: Optional[List[PositionedLine]] = None
     ocr_confidence: Optional[float] = None
     ocr_corrected: Optional[bool] = False
 
@@ -37,6 +59,7 @@ class ParagraphElement(BaseModel):
     formatting: Optional[TextFormatting] = None
     runs: Optional[List[TextRun]] = None
     bbox: Optional[List[float]] = None
+    positioned_lines: Optional[List[PositionedLine]] = None
     ocr_confidence: Optional[float] = None
     ocr_corrected: Optional[bool] = False
 
@@ -45,6 +68,7 @@ class ListElement(BaseModel):
     list_type: Literal["bullet", "numbered"] = "bullet"
     items: List[str] = Field(default_factory=list)
     bbox: Optional[List[float]] = None
+    positioned_lines: Optional[List[PositionedLine]] = None
     ocr_confidence: Optional[float] = None
     ocr_corrected: Optional[bool] = False
 
@@ -55,6 +79,8 @@ class TableElement(BaseModel):
     rows: List[List[str]] = Field(default_factory=list)
     caption: Optional[str] = None
     bbox: Optional[List[float]] = None
+    col_widths_pt: Optional[List[float]] = None
+    row_heights_pt: Optional[List[float]] = None
     continued_from_previous_page: Optional[bool] = False
     continues_on_next_page: Optional[bool] = False
 
@@ -65,6 +91,7 @@ class ImageElement(BaseModel):
     width_mm: Optional[float] = None
     height_mm: Optional[float] = None
     is_diagram: bool = False
+    is_inline_symbol: bool = False
     caption: Optional[str] = None
     bbox: Optional[List[float]] = None
     vector_strokes: Optional[List[List[Tuple[float, float]]]] = None

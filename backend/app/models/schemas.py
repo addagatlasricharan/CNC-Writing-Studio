@@ -32,13 +32,26 @@ class ExtractedContent(BaseModel):
 # --- Rendering & Stroke Models ---
 
 class StrokeStyle(BaseModel):
-    font_family: Literal["hershey_simplex", "hershey_script", "hershey_serif"] = Field(
+    font_family: Literal[
+        "hershey_simplex",
+        "hershey_script",
+        "hershey_serif",
+        "mq_pro_15",
+        "mq_pro_18",
+        "mq_pro_19",
+        "mq_pro_20_ultra",
+        "mq_pro_30_ultra",
+        "mq_pro_38",
+        "mq_pro_40",
+        "mq_pro_41",
+    ] = Field(
         default="hershey_simplex", description="Single-stroke vector font family"
     )
     font_size_mm: float = Field(default=4.5, gt=0.5, le=30.0, description="Cap height in millimeters")
     line_spacing_mm: float = Field(default=8.0, gt=1.0, description="Vertical distance between baseline rows")
     letter_spacing_mm: float = Field(default=0.4, ge=0.0)
     word_spacing_mm: float = Field(default=2.5, gt=0.5)
+    text_align: Literal["left", "center", "right"] = Field(default="left")
 
 class HumanizeConfig(BaseModel):
     enabled: bool = Field(default=True, description="Enable natural human hand jitter and variations")
@@ -66,6 +79,10 @@ class RenderedStrokes(BaseModel):
     stroke_count: int
     point_count: int
     layout: PageLayoutConfig
+    unsupported_glyphs: List[str] = Field(
+        default_factory=list,
+        description="Characters missing from the selected single-stroke font (substituted or transliterated)",
+    )
 
 # --- SVG Generation Models ---
 
@@ -158,7 +175,7 @@ class FluidNCSettings(BaseModel):
 
 class FluidNCStatus(BaseModel):
     connected: bool
-    state: Literal["Idle", "Run", "Hold", "Alarm", "Offline"]
+    state: Literal["Idle", "Run", "Hold", "Alarm", "Home", "Jog", "Door", "Check", "Sleep", "Offline"]
     mpos: Tuple[float, float, float]
     wpos: Tuple[float, float, float]
     feed_rate: float

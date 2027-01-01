@@ -52,25 +52,45 @@ class PipelineManager:
             try:
                 with open(self.profiles_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                if isinstance(data, dict) and ("machine" in data or "fluidnc" in data):
+                    if data.get("machine"):
+                        self.machine_settings = MachineSettings(**data["machine"])
+                    if data.get("fluidnc"):
+                        self.fluidnc_settings = FluidNCSettings(**data["fluidnc"])
+                        self.fluidnc_client = FluidNCClient(self.fluidnc_settings)
+                else:
+                    # Legacy flat machine-settings schema compatibility
                     self.machine_settings = MachineSettings(**data)
             except Exception as e:
                 logger.warning(f"Failed to load machine profile: {e}")
 
+    def _persist_profiles(self):
+        payload = {
+            "machine": self.machine_settings.model_dump(),
+            "fluidnc": self.fluidnc_settings.model_dump(),
+        }
+        with open(self.profiles_file, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
     def save_machine_settings(self, settings: MachineSettings):
         self.machine_settings = settings
-        with open(self.profiles_file, "w", encoding="utf-8") as f:
-            json.dump(settings.model_dump(), f, indent=2)
+        self._persist_profiles()
 
     def update_fluidnc_settings(self, settings: FluidNCSettings):
         self.fluidnc_settings = settings
         self.fluidnc_client = FluidNCClient(settings)
+        self._persist_profiles()
 
     def run_full_pipeline(self, request: FullPipelineRequest) -> FullPipelineResponse:
-        # Stage 1: Document Processing
+        # Stage 1: Document Processing (match selected font metrics, spacing & alignment)
         extracted = self.doc_processor.process(
             request.document,
             font_size_mm=request.rendering.style.font_size_mm,
             line_spacing_mm=request.rendering.style.line_spacing_mm,
+            font_family=request.rendering.style.font_family,
+            letter_spacing_mm=request.rendering.style.letter_spacing_mm,
+            word_spacing_mm=request.rendering.style.word_spacing_mm,
+            text_align=request.rendering.style.text_align,
         )
 
         # Stage 2: Stroke Rendering with Humanization

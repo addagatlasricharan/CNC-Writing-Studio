@@ -8,7 +8,7 @@ from app.models.schemas import (
     ExtractedLine,
     PageLayoutConfig,
 )
-from app.renderer.hershey_data import FONTS
+from app.renderer.hershey_data import FONTS, effective_letter_spacing
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,8 @@ class BoundaryClampedWordWrapper:
     ):
         self.font_family = font_family
         self.font_dict = FONTS.get(font_family, FONTS["hershey_simplex"])
-        self.letter_spacing_mm = letter_spacing_mm
+        self.raw_letter_spacing_mm = letter_spacing_mm
+        self.letter_spacing_mm = effective_letter_spacing(font_family, letter_spacing_mm)
         self.word_spacing_mm = word_spacing_mm
 
     def measure_char_width(self, char: str, font_size_mm: float) -> float:
@@ -187,12 +188,40 @@ class BoundaryClampedWordWrapper:
             chunks.append("".join(cur_chars))
         return chunks
 
+    def _build_aligned_line(
+        self,
+        line_num: int,
+        text: str,
+        line_w: float,
+        y_pos: float,
+        layout: PageLayoutConfig,
+        usable_width: float,
+        max_x_end: float,
+        text_align: str,
+    ) -> ExtractedLine:
+        slack = max(0.0, usable_width - line_w)
+        if text_align == "center":
+            x_start = layout.margin_left_mm + (slack * 0.5)
+        elif text_align == "right":
+            x_start = layout.margin_left_mm + slack
+        else:
+            x_start = layout.margin_left_mm
+        clamped_end = min(max_x_end, x_start + line_w)
+        return ExtractedLine(
+            line_number=line_num,
+            text=text,
+            y_position_mm=round(y_pos, 3),
+            x_start_mm=round(x_start, 3),
+            x_end_mm=round(clamped_end, 3),
+        )
+
     def wrap(
         self,
         text: str,
         layout: PageLayoutConfig,
         font_size_mm: float = 4.5,
         line_spacing_mm: float = 8.0,
+        text_align: str = "left",
     ) -> List[ExtractedLine]:
         usable_width = layout.page_width_mm - layout.margin_left_mm - layout.margin_right_mm
         usable_height = layout.page_height_mm - layout.margin_top_mm - layout.margin_bottom_mm
@@ -211,7 +240,7 @@ class BoundaryClampedWordWrapper:
         extracted_lines: List[ExtractedLine] = []
         current_y = layout.margin_top_mm + font_size_mm  # First baseline
         line_num = 1
-        space_width_mm = max(1.0, min(self.word_spacing_mm, font_size_mm * 0.55))
+        space_width_mm = max(1.0, self.word_spacing_mm)
         max_x_end = layout.page_width_mm - layout.margin_right_mm
 
         for para in raw_paragraphs:
@@ -232,17 +261,10 @@ class BoundaryClampedWordWrapper:
                 if w_width > usable_width:
                     # Flush pending words on current line
                     if current_line_words:
-                        line_text = " ".join(current_line_words)
-                        clamped_end = min(max_x_end, layout.margin_left_mm + current_line_width)
-                        extracted_lines.append(
-                            ExtractedLine(
-                                line_number=line_num,
-                                text=line_text,
-                                y_position_mm=round(current_y, 3),
-                                x_start_mm=round(layout.margin_left_mm, 3),
-                                x_end_mm=round(clamped_end, 3),
-                            )
-                        )
+                        extracted_lines.append(self._build_aligned_line(
+                            line_num, " ".join(current_line_words), current_line_width,
+                            current_y, layout, usable_width, max_x_end, text_align,
+                        ))
                         line_num += 1
                         current_y += line_spacing_mm
                         current_line_words = []
@@ -253,16 +275,10 @@ class BoundaryClampedWordWrapper:
                     for c_idx, chunk in enumerate(chunks):
                         c_width = self.measure_word_width(chunk, font_size_mm)
                         if c_idx < len(chunks) - 1:
-                            clamped_end = min(max_x_end, layout.margin_left_mm + c_width)
-                            extracted_lines.append(
-                                ExtractedLine(
-                                    line_number=line_num,
-                                    text=chunk,
-                                    y_position_mm=round(current_y, 3),
-                                    x_start_mm=round(layout.margin_left_mm, 3),
-                                    x_end_mm=round(clamped_end, 3),
-                                )
-                            )
+                            extracted_lines.append(self._build_aligned_line(
+                                line_num, chunk, c_width,
+                                current_y, layout, usable_width, max_x_end, text_align,
+                            ))
                             line_num += 1
                             current_y += line_spacing_mm
                         else:
@@ -281,17 +297,10 @@ class BoundaryClampedWordWrapper:
                     current_line_width = tentative_width
                 else:
                     # Flush line and wrap to next
-                    line_text = " ".join(current_line_words)
-                    clamped_end = min(max_x_end, layout.margin_left_mm + current_line_width)
-                    extracted_lines.append(
-                        ExtractedLine(
-                            line_number=line_num,
-                            text=line_text,
-                            y_position_mm=round(current_y, 3),
-                            x_start_mm=round(layout.margin_left_mm, 3),
-                            x_end_mm=round(clamped_end, 3),
-                        )
-                    )
+                    extracted_lines.append(self._build_aligned_line(
+                        line_num, " ".join(current_line_words), current_line_width,
+                        current_y, layout, usable_width, max_x_end, text_align,
+                    ))
                     line_num += 1
                     current_y += line_spacing_mm
 
@@ -300,17 +309,10 @@ class BoundaryClampedWordWrapper:
 
             # Flush end of paragraph
             if current_line_words:
-                line_text = " ".join(current_line_words)
-                clamped_end = min(max_x_end, layout.margin_left_mm + current_line_width)
-                extracted_lines.append(
-                    ExtractedLine(
-                        line_number=line_num,
-                        text=line_text,
-                        y_position_mm=round(current_y, 3),
-                        x_start_mm=round(layout.margin_left_mm, 3),
-                        x_end_mm=round(clamped_end, 3),
-                    )
-                )
+                extracted_lines.append(self._build_aligned_line(
+                    line_num, " ".join(current_line_words), current_line_width,
+                    current_y, layout, usable_width, max_x_end, text_align,
+                ))
                 line_num += 1
                 current_y += line_spacing_mm
 
@@ -359,17 +361,30 @@ class DocumentProcessor:
         font_size_mm: float = 4.5,
         line_spacing_mm: float = 8.0,
         font_family: Optional[str] = None,
+        letter_spacing_mm: Optional[float] = None,
+        word_spacing_mm: Optional[float] = None,
+        text_align: str = "left",
     ) -> ExtractedContent:
         layout = doc_input.layout
         wrapper = self.wrapper
-        if font_family and font_family != self.font_family:
-            wrapper = BoundaryClampedWordWrapper(font_family=font_family)
+        eff_font = font_family or self.font_family
+        if (
+            eff_font != self.font_family
+            or letter_spacing_mm is not None
+            or word_spacing_mm is not None
+        ):
+            wrapper = BoundaryClampedWordWrapper(
+                font_family=eff_font,
+                letter_spacing_mm=letter_spacing_mm if letter_spacing_mm is not None else self.wrapper.raw_letter_spacing_mm,
+                word_spacing_mm=word_spacing_mm if word_spacing_mm is not None else self.wrapper.word_spacing_mm,
+            )
 
         lines = wrapper.wrap(
             text=doc_input.text,
             layout=layout,
             font_size_mm=font_size_mm,
             line_spacing_mm=line_spacing_mm,
+            text_align=text_align,
         )
 
         normalized_text = doc_input.text.replace("\r\n", "\n").replace("\r", "\n")

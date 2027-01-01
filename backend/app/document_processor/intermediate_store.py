@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import shutil
 import uuid
@@ -26,6 +27,8 @@ class IntermediateStore:
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
     def _get_doc_dir(self, doc_id: str) -> Path:
+        if not doc_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", doc_id):
+            raise ValueError(f"Invalid document ID: '{doc_id}'")
         return self.base_dir / doc_id
 
     def save_upload(
@@ -75,9 +78,7 @@ class IntermediateStore:
         meta_file = self._get_doc_dir(doc_id) / "metadata.json"
         if not meta_file.exists():
             return None
-        with open(meta_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return DocumentMetadata(**data)
+        return DocumentMetadata.model_validate_json(meta_file.read_bytes())
 
     def save_intermediate(self, doc: IntermediateDocument):
         doc_dir = self._get_doc_dir(doc.document_id)

@@ -1,6 +1,7 @@
 import os
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, Response
 from typing import Optional, List
 from app.models.document_schemas import (
     DocumentUploadResponse,
@@ -10,7 +11,11 @@ from app.models.document_schemas import (
     DocumentContentUpdateRequest,
     PasteTextInput,
 )
-from app.document_processor.engine import DocumentProcessingEngine
+from app.document_processor.engine import (
+    DocumentProcessingEngine,
+    UnsupportedFormatError,
+    FileTooLargeError,
+)
 from app.document_processor.document_to_plotter import (
     DocumentToPlotterOptions,
     DocumentToPlotterResponse,
@@ -34,8 +39,15 @@ async def upload_document(
     Accepts file upload (PDF, DOCX, TXT, PNG/JPG image) or pasted text.
     """
     if file:
-        content = await file.read()
-        metadata = engine.handle_upload(file.filename, content)
+        try:
+            content = await file.read()
+            metadata = await run_in_threadpool(engine.handle_upload, file.filename or "upload", content)
+        except FileTooLargeError as e:
+            raise HTTPException(status_code=413, detail=str(e))
+        except (UnsupportedFormatError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Storage failure while saving upload: {str(e)}")
         return DocumentUploadResponse(
             document_id=metadata.document_id,
             filename=metadata.filename,
@@ -44,8 +56,15 @@ async def upload_document(
             status=metadata.status,
             message="Document uploaded successfully. Ready for extraction.",
         )
-    elif pasted_text:
-        metadata = engine.handle_paste(title or "Pasted_Note", pasted_text)
+    elif pasted_text is not None:
+        try:
+            metadata = await run_in_threadpool(engine.handle_paste, title or "Pasted_Note", pasted_text)
+        except FileTooLargeError as e:
+            raise HTTPException(status_code=413, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except OSError as e:
+            raise HTTPException(status_code=500, detail=f"Storage failure while saving pasted text: {str(e)}")
         return DocumentUploadResponse(
             document_id=metadata.document_id,
             filename=metadata.filename,
@@ -92,14 +111,20 @@ def list_documents(engine: DocumentProcessingEngine = Depends(get_engine)):
 
 @doc_router.get("/{doc_id}", response_model=DocumentMetadata)
 def get_document(doc_id: str, engine: DocumentProcessingEngine = Depends(get_engine)):
-    meta = engine.store.get_metadata(doc_id)
+    try:
+        meta = engine.store.get_metadata(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not meta:
         raise HTTPException(status_code=404, detail=f"Document {doc_id} not found.")
     return meta
 
 @doc_router.get("/{doc_id}/raw")
 def get_document_raw(doc_id: str, engine: DocumentProcessingEngine = Depends(get_engine)):
-    path = engine.store.get_raw_file_path(doc_id)
+    try:
+        path = engine.store.get_raw_file_path(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not path or not os.path.exists(path):
         raise HTTPException(status_code=404, detail="Raw document file not found.")
     path_str = str(path).lower()
@@ -112,6 +137,39 @@ def get_document_raw(doc_id: str, engine: DocumentProcessingEngine = Depends(get
         media_type = "text/plain"
     return FileResponse(path, media_type=media_type)
 
+@doc_router.get("/{doc_id}/pages/{page_number}/preview")
+def get_document_page_preview(
+    doc_id: str,
+    page_number: int,
+    engine: DocumentProcessingEngine = Depends(get_engine),
+):
+    """Renders a crisp PNG preview image of a specific document page for UI split-view."""
+    try:
+        meta = engine.store.get_metadata(doc_id)
+        if not meta:
+            raise HTTPException(status_code=404, detail="Document not found")
+        raw_path = engine.store.get_raw_file_path(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not raw_path or not os.path.exists(raw_path):
+        raise HTTPException(status_code=404, detail="Original file not found")
+
+    if meta.source_type == "image":
+        return FileResponse(raw_path)
+
+    if meta.source_type == "pdf":
+        import fitz
+        doc = fitz.open(raw_path)
+        try:
+            idx = max(0, min(len(doc) - 1, page_number - 1))
+            pix = doc[idx].get_pixmap(dpi=130, alpha=False)
+            png_bytes = pix.tobytes("png")
+            return Response(content=png_bytes, media_type="image/png")
+        finally:
+            doc.close()
+
+    raise HTTPException(status_code=400, detail=f"Preview image not supported for source_type '{meta.source_type}'")
+
 @doc_router.post("/{doc_id}/extract", response_model=IntermediateDocument)
 def extract_document(
     doc_id: str,
@@ -122,17 +180,33 @@ def extract_document(
         int_doc = engine.extract(doc_id, request)
         return int_doc
     except ValueError as e:
+        msg = str(e)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        if "invalid document id" in msg.lower():
+            raise HTTPException(status_code=400, detail=msg)
+        raise HTTPException(status_code=422, detail=f"Invalid or corrupted document: {msg}")
+    except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Storage failure during extraction: {str(e)}")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Extraction failed: {str(e)}")
+        raise HTTPException(status_code=422, detail=f"Extraction failed (file may be corrupted or unreadable): {str(e)}")
 
 @doc_router.get("/{doc_id}/content", response_model=IntermediateDocument)
 def get_document_content(doc_id: str, engine: DocumentProcessingEngine = Depends(get_engine)):
-    int_doc = engine.store.get_intermediate(doc_id)
+    try:
+        int_doc = engine.store.get_intermediate(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not int_doc:
         # If not extracted yet, try auto-extracting
         try:
             int_doc = engine.extract(doc_id)
+        except ValueError as e:
+            if "invalid document id" in str(e).lower():
+                raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=404, detail=f"Document {doc_id} content not available: {str(e)}")
         except Exception as e:
             raise HTTPException(
                 status_code=404,
@@ -150,13 +224,18 @@ def update_document_content(
         updated = engine.update_content(doc_id, payload.pages)
         return updated
     except ValueError as e:
+        if "invalid document id" in str(e).lower():
+            raise HTTPException(status_code=400, detail=str(e))
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Update failed: {str(e)}")
 
 @doc_router.delete("/{doc_id}")
 def delete_document(doc_id: str, engine: DocumentProcessingEngine = Depends(get_engine)):
-    success = engine.store.delete_document(doc_id)
+    try:
+        success = engine.store.delete_document(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not success:
         raise HTTPException(status_code=404, detail=f"Document {doc_id} not found.")
     return {"status": "deleted", "document_id": doc_id}
@@ -172,10 +251,17 @@ def send_document_to_plotter(
     Directly converts a stored intermediate document page into single-stroke
     vector geometry, SVG, G-code, and toolpath simulation for pen plotting.
     """
-    int_doc = engine.store.get_intermediate(doc_id)
+    try:
+        int_doc = engine.store.get_intermediate(doc_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if not int_doc:
         try:
             int_doc = engine.extract(doc_id)
+        except ValueError as e:
+            if "invalid document id" in str(e).lower():
+                raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=404, detail=str(e))
         except Exception as e:
             raise HTTPException(
                 status_code=404,

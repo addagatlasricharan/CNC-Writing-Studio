@@ -1,9 +1,21 @@
+import re
 from typing import List, Tuple
+from xml.sax.saxutils import escape as xml_escape
+
 from app.models.schemas import (
     RenderedStrokes,
     SVGGenerationOptions,
     SVGOutput,
 )
+
+_SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$")
+
+
+def _safe_svg_color(color: str, fallback: str = "#1a365d") -> str:
+    candidate = (color or "").strip()
+    if _SAFE_COLOR_RE.fullmatch(candidate):
+        return xml_escape(candidate, {'"': "&quot;", "'": "&apos;"})
+    return fallback
 
 class SVGService:
     """
@@ -72,9 +84,10 @@ class SVGService:
                 )
 
         # 4. Handwriting Strokes Layer
+        safe_color = _safe_svg_color(options.stroke_color)
         svg_parts.append(
             f'  <g id="handwriting-strokes" fill="none" '
-            f'stroke="{options.stroke_color}" stroke-width="{options.stroke_width_mm}" '
+            f'stroke="{safe_color}" stroke-width="{float(options.stroke_width_mm)}" '
             f'stroke-linecap="round" stroke-linejoin="round">'
         )
 
@@ -85,7 +98,7 @@ class SVGService:
                 # Dot / single point: represented as a tiny circle or micro-line
                 pt = stroke[0]
                 svg_parts.append(
-                    f'    <circle cx="{pt[0]}" cy="{pt[1]}" r="{options.stroke_width_mm / 2.0}" fill="{options.stroke_color}" />'
+                    f'    <circle cx="{pt[0]}" cy="{pt[1]}" r="{float(options.stroke_width_mm) / 2.0}" fill="{safe_color}" />'
                 )
             else:
                 pts_str = " ".join(f"{p[0]},{p[1]}" for p in stroke)

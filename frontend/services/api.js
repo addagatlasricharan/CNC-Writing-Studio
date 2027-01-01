@@ -6,10 +6,11 @@ const API_BASE = (() => {
     }
     const hostname = window.location.hostname || 'localhost';
     const port = window.location.port;
-    if (port === '8000' || port === '' || !port) {
+    const isSeparateDevServer = ['3000', '4173', '5173', '5500'].includes(port);
+    if (!isSeparateDevServer) {
       return `${window.location.origin}/api`;
     }
-    // Forward API calls to backend on 8000 when frontend runs on port 3000
+    // Forward API calls to backend on 8000 when frontend runs on a separate static dev server
     return `http://${hostname}:8000/api`;
   }
   return 'http://localhost:8000/api';
