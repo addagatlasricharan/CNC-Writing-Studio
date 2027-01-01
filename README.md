@@ -40,7 +40,7 @@
 | <sub><i>`Mode A: Outline` · `Extra High Precision` · `Rosenfeld 3x3 LUT` · `Schneider Cubic Bezier`</i></sub> | <sub><i>`Hershey Script (Cursive)` · `Slant` · `Baseline Jitter` · `Humanize`</i></sub> |
 
 <p align="center">
-  <img src="docs/images/ui-toolpath-simulator.jpg" alt="CNC Handwriting Studio UI — Toolpath 2D Simulator showing botanical centerline strokes, dashed rapid-travel lines, nozzle crosshair, and Bounds Safe G-code" width="100%" />
+  <img src="docs/images/ui-toolpath-simulator.jpg" alt="CNC Handwriting Studio UI — Toolpath 2D Simulator showing 62-degree V-Twin engine cutaway centerline strokes, dashed rapid-travel arcs, nozzle crosshair, and Bounds Safe G-code" width="100%" />
 </p>
 <p align="center"><sub><i>Illustrative UI renders modeled directly on the dark glassmorphic studio layout: `Toolpath 2D Simulator` with live nozzle marker, dashed rapid-travel arcs, playback speed control, and `G2` circular arc G-code output.</i></sub></p>
 
