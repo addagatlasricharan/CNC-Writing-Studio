@@ -12,9 +12,25 @@
 [![Local Only](https://img.shields.io/badge/Cloud%20%2F%20MQTT-None%20(LAN%20Only)-10b981)](#-architecture--local-lan-design)
 [![Tests](https://img.shields.io/badge/Tests-Pytest%20Suite-2563eb)](#-automated-testing)
 
-[Features](#-core-features) · [3D Pipeline](#-architecture--local-lan-design) · [Visual Tutorials](#-visual-tutorials) · [Quickstart](#-quickstart) · [API Reference](#-api-reference) · [Safety](#-machine-safety--hardware-status)
+[Features](#-core-features) · [Showcase](#-website-showcase) · [3D Pipeline](#-architecture--local-lan-design) · [Visual Tutorials](#-visual-tutorials) · [Quickstart](#-quickstart) · [API Reference](#-api-reference) · [Safety](#-machine-safety--hardware-status)
 
 </div>
+
+---
+
+## 🖼️ Website Showcase
+
+### Image Vectorizer — Photo to Single-Stroke Vectors
+<p align="center">
+  <img src="docs/images/showcase-vectorizer-flower.jpg" alt="CNC Handwriting Studio Image Vectorizer showcase: botanical rose photo transforming into glowing single-stroke Bezier curves" width="100%" />
+</p>
+<p align="center"><sub><i>Illustrative product showcase: convert raster images (like a flower photo) into clean centerline or outline Bezier curves exported as millimeter-accurate SVG and G-code.</i></sub></p>
+
+### Plotter Studio & Document Engine Workspace
+<p align="center">
+  <img src="docs/images/showcase-studio-workspace.jpg" alt="CNC Handwriting Studio workspace showcase: Document Engine and Plotter Studio with 11 stroke fonts, Bounds Safe validation, and ESP32 Wi-Fi readiness" width="100%" />
+</p>
+<p align="center"><sub><i>Illustrative product showcase: unified Document Engine &amp; Plotter Studio with 11 single-stroke fonts, pen-up rapid travel visualization, bed-bounds safety validation, and local ESP32 Wi-Fi control.</i></sub></p>
 
 ---
 
